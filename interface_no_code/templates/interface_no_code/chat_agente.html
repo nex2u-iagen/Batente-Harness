@@ -1,219 +1,207 @@
 {% extends "base.html" %}
-{% block titulo %}Chat com Agentes - Sovereign AI{% endblock %}
+{% block titulo %}Chat & Sessões — {{ request.tenant.name|default:"Empresa" }}{% endblock %}
 {% block header_titulo %}Chat{% endblock %}
 {% block head_extra %}
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.7/purify.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
 <script>
+function escapeHtmlChat(text) {
+    return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+function highlightCodeChat(code, lang) {
+    if (typeof hljs !== 'undefined' && lang && hljs.getLanguage(lang)) {
+        try { return hljs.highlight(code, { language: lang }).value; } catch(e) {}
+    }
+    if (typeof hljs !== 'undefined') {
+        try { return hljs.highlightAuto(code).value; } catch(e) {}
+    }
+    return escapeHtmlChat(code);
+}
 if (typeof marked !== 'undefined') {
     var renderer = new marked.Renderer();
     renderer.paragraph = function(text) {
+        text = (text && typeof text === 'object' && text.text) ? text.text : text;
         return '<p>' + text + '</p>\n';
     };
     renderer.listitem = function(text) {
+        text = (text && typeof text === 'object' && text.text) ? text.text : text;
         return '<li>' + text + '</li>\n';
     };
     renderer.code = function(code, lang) {
-        var langClass = lang ? ' class="language-' + lang + '"' : '';
-        return '<pre><code' + langClass + '>' + code + '</code></pre>\n';
+        // marked v13+ passa objeto {text, lang, escaped}; versões antigas passam (code, lang)
+        if (code && typeof code === 'object') {
+            lang = code.lang || '';
+            code = code.text || code.raw || '';
+        }
+        var langClass = lang ? ' class="language-' + escapeHtmlChat(lang) + '"' : '';
+        return '<pre><code' + langClass + '>' + highlightCodeChat(String(code), lang) + '</code></pre>\n';
     };
     marked.setOptions({
         breaks: true,
         gfm: true,
-        headerIds: false,
-        mangle: false,
-        renderer: renderer,
-        highlight: function(code, lang) {
-            if (typeof hljs !== 'undefined' && lang && hljs.getLanguage(lang)) {
-                try { return hljs.highlight(code, { language: lang }).value; } catch(e) {}
-            }
-            return code;
-        }
+        renderer: renderer
     });
 }
 </script>
 <style>
-  .chat-content { line-height: 1.65; word-wrap: break-word; font-size: 0.875rem; }
-  .chat-content p { margin: 0.4em 0; }
-  .chat-content p:first-child { margin-top: 0; }
-  .chat-content p:last-child { margin-bottom: 0; }
-  .chat-content ul, .chat-content ol { margin: 0.4em 0; padding-left: 1.4em; list-style-position: outside; }
-  .chat-content li { margin: 0.2em 0; }
-  .chat-content ul { list-style-type: disc; }
-  .chat-content ol { list-style-type: decimal; }
-  .chat-content code { background: rgba(99,102,241,0.08); padding: 0.15em 0.35em; border-radius: 4px; font-size: 0.88em; font-family: 'JetBrains Mono', monospace; color: #6366f1; }
-  .chat-content pre { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; margin: 0.5em 0; position: relative; }
-  .chat-content pre code { background: transparent; color: inherit; padding: 0; font-size: 0.85em; }
-  .code-copy-btn { position: absolute; top: 6px; right: 6px; padding: 4px 8px; border: none; border-radius: 4px; background: rgba(255,255,255,0.1); color: #94a3b8; font-size: 0.65rem; cursor: pointer; opacity: 0; transition: opacity 0.15s, background 0.15s; display: flex; align-items: center; gap: 4px; }
-  .code-copy-btn:hover { background: rgba(255,255,255,0.2); color: #e2e8f0; }
-  .chat-content pre:hover .code-copy-btn { opacity: 1; }
-  .code-copy-btn.copied { background: rgba(16,185,129,0.2); color: #10b981; }
-  .chat-content h1, .chat-content h2, .chat-content h3 { margin: 0.6em 0 0.3em; font-weight: 600; }
-  .chat-content h1 { font-size: 1.15em; }
-  .chat-content h2 { font-size: 1.05em; }
-  .chat-content h3 { font-size: 1em; }
-  .chat-content blockquote { border-left: 3px solid #6366f1; padding-left: 10px; margin: 0.5em 0; color: #64748b; font-style: italic; }
-  .chat-content table { border-collapse: collapse; margin: 0.5em 0; width: 100%; font-size: 0.85em; }
-  .chat-content th, .chat-content td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; }
-  .chat-content th { background: #f1f5f9; font-weight: 600; }
-  .chat-content a { color: #6366f1; }
-  .chat-content hr { border: none; border-top: 1px solid #e2e8f0; margin: 0.8em 0; }
-  .typing-indicator { display: flex; gap: 4px; padding: 8px 0; }
-  .typing-indicator .dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; animation: typingBounce 1.2s infinite ease-in-out; }
-  .typing-indicator .dot:nth-child(2) { animation-delay: 0.15s; }
-  .typing-indicator .dot:nth-child(3) { animation-delay: 0.3s; }
-  @keyframes typingBounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-4px); opacity: 1; } }
-  .session-item { transition: all 0.15s ease; }
-  .session-item:hover { background: var(--color-surface-container-low); }
-  .session-item.active { background: var(--color-primary-container); border-color: var(--color-primary); }
-  .chat-input-area { border-top: 1px solid var(--color-border-muted); background: var(--color-surface-container-lowest); }
-  .chat-input { resize: none; outline: none; border: 1px solid var(--color-border-muted); background: var(--color-surface); transition: border-color 0.15s; }
-  .chat-input:focus { border-color: var(--color-primary); }
-  .chat-input::placeholder { color: var(--color-on-surface-variant); opacity: 0.6; }
-  .send-btn { transition: all 0.15s ease; }
-  .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .processing-bar { height: 2px; background: linear-gradient(90deg, transparent, var(--color-primary), transparent); animation: processingSlide 1.5s infinite; }
-  @keyframes processingSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
-  /* Sanfona de raciocinio */
-  .agent-trace { margin-top: 6px; border-top: 1px solid rgba(99,102,241,0.15); padding-top: 4px; }
-  .agent-trace summary { font-size: 0.7rem; color: #6366f1; cursor: pointer; user-select: none; opacity: 0.7; transition: opacity 0.15s; }
-  .agent-trace summary:hover { opacity: 1; }
-  .agent-trace[open] summary { opacity: 1; margin-bottom: 6px; }
-  .trace-steps { font-size: 0.7rem; line-height: 1.5; }
-  .trace-step { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; color: #64748b; }
-  .trace-step .step-icon { flex-shrink: 0; width: 14px; text-align: center; }
-  .trace-step .step-text { flex: 1; }
-  .trace-step--input .step-icon { color: #3b82f6; }
-  .trace-step--input .step-icon::before { content: "\1F4DD"; }
-  .trace-step--guardrail_pre .step-icon { color: #22c55e; }
-  .trace-step--guardrail_pre .step-icon::before { content: "\1F6E1"; }
-  .trace-step--rag .step-icon { color: #8b5cf6; }
-  .trace-step--rag .step-icon::before { content: "\1F50D"; }
-  .trace-step--prompt_assembly .step-icon { color: #6366f1; }
-  .trace-step--prompt_assembly .step-icon::before { content: "\1F4CB"; }
-  .trace-step--thinking .step-icon { color: #f97316; }
-  .trace-step--thinking .step-icon::before { content: "\1F4A1"; }
-  .trace-step--llm .step-icon { color: #06b6d4; }
-  .trace-step--llm .step-icon::before { content: "\1F916"; }
-  .trace-step--tool .step-icon { color: #f59e0b; }
-  .trace-step--tool .step-icon::before { content: "\1F527"; }
-  .trace-step--gate .step-icon { color: #ef4444; }
-  .trace-step--gate .step-icon::before { content: "\1F512"; }
-  .trace-step--guardrail_post .step-icon { color: #22c55e; }
-  .trace-step--guardrail_post .step-icon::before { content: "\2705"; }
-  .trace-step--output .step-icon { color: #10b981; }
-  .trace-step--output .step-icon::before { content: "\1F4E4"; }
-  /* Live status indicator */
-  .live-phase { font-size: 0.65rem; padding: 2px 8px; border-radius: 10px; background: rgba(99,102,241,0.1); color: #6366f1; display: inline-flex; align-items: center; gap: 4px; }
-  .live-phase .pulse { width: 6px; height: 6px; border-radius: 50%; background: #6366f1; animation: livePulse 1.5s infinite; }
-  @keyframes livePulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+.chat-layout { display:flex; height: calc(100vh - 150px); gap: 1rem; }
+.chat-sidebar { width: 320px; min-width: 260px; flex-shrink:0; background:#fff; border:1px solid #e5e7eb; border-radius:1rem; display:flex; flex-direction:column; overflow:hidden; }
+.chat-main { flex:1; min-width:0; background:#fff; border:1px solid #e5e7eb; border-radius:1rem; display:flex; flex-direction:column; overflow:hidden; }
+.chat-messages { flex:1; overflow-y:auto; padding: 1.25rem 1.5rem; display:flex; flex-direction:column; gap:0.85rem; background: linear-gradient(#fff, #fafaf9); }
+.chat-input-area { border-top:1px solid #e5e7eb; padding:0.85rem 1.25rem; background:#fff; }
+.chat-input-form { display:flex; gap:0.6rem; align-items:flex-end; }
+.chat-input-form textarea { flex:1; background:#fff; border:1px solid #e5e7eb; border-radius:0.9rem; padding:0.8rem 1rem; font-size:0.9375rem; font-family:inherit; line-height:1.5; color:#0f172a; resize:none; overflow-y:hidden; min-height:2.75rem; max-height:10rem; transition:border-color .15s, box-shadow .15s; }
+.chat-input-form textarea::placeholder { color:#94a3b8; }
+.chat-input-form textarea:focus { outline:none; border-color:#0f766e; box-shadow:0 0 0 3px rgba(15,118,110,.12); }
+.chat-input-form button[type="submit"] { background:#0f766e; color:#fff; border:none; padding:0.8rem 1rem; border-radius:0.9rem; font-size:0.875rem; font-weight:600; cursor:pointer; white-space:nowrap; height:2.75rem; display:flex; align-items:center; gap:0.375rem; }
+.chat-input-form button[type="submit"]:hover { filter:brightness(.96); }
+.chat-input-form button:disabled { opacity:.5; cursor:not-allowed; }
+.message { max-width: 78%; padding: 0.8rem 1rem; border-radius: 1rem; font-size:0.9375rem; line-height:1.65; word-wrap:break-word; }
+.message-user { align-self:flex-end; background:#0f766e; color:#fff; border-bottom-right-radius:0.3rem; }
+.message-assistant { align-self:flex-start; background:#fff; color:#0f172a; border:1px solid #e5e7eb; border-bottom-left-radius:0.3rem; box-shadow:0 1px 2px rgba(15,23,42,.03); }
+.message-system { align-self:center; max-width: 92%; background:#fffbeb; color:#92400e; font-size:0.8125rem; border:1px solid #fde68a; }
+.message-role { font-size:0.625rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:0.25rem; opacity:.7; }
+.message-content h1,.message-content h2,.message-content h3,.message-content h4 { margin:0.75rem 0 0.375rem; font-weight:700; color:inherit; }
+.message-content h1{font-size:1.2rem}.message-content h2{font-size:1.1rem}.message-content h3{font-size:1rem}.message-content h4{font-size:.95rem}
+.message-content p{margin:.4rem 0}.message-content p:first-child{margin-top:0}.message-content p:last-child{margin-bottom:0}
+.message-content strong{font-weight:700}.message-content em{font-style:italic}
+.message-content ul,.message-content ol{margin:.4rem 0;padding-left:1.25rem}.message-content li{margin:.2rem 0;line-height:1.55}
+.message-content pre{background:#1e293b;color:#e2e8f0;padding:.75rem 1rem;border-radius:.6rem;overflow-x:auto;margin:.5rem 0;font-size:.8125rem;line-height:1.5}
+.message-content code{background:#f1f5f9;padding:.12rem .35rem;border-radius:.25rem;font-size:.8125rem;color:#334155}
+.message-content pre code{background:none;padding:0;color:inherit}
+.message-content blockquote{border-left:3px solid #e2e8f0;padding-left:.75rem;margin:.5rem 0;color:#64748b;font-style:italic}
+.message-content table{border-collapse:collapse;width:100%;margin:.5rem 0;font-size:.8125rem}
+.message-content th,.message-content td{border:1px solid #e2e8f0;padding:.375rem .625rem;text-align:left}
+.message-content th{background:#f8fafc;font-weight:600}
+.message-content hr{border:none;border-top:1px solid #e2e8f0;margin:.75rem 0}
+.message-content a{color:#0f766e;text-decoration:underline}
+.typing-indicator{align-self:flex-start;padding:.75rem 1rem;background:#fff;border:1px solid #e5e7eb;border-radius:1rem;border-bottom-left-radius:.3rem;color:#64748b;font-size:.8125rem}
+.typing-dots span{animation:blink 1.4s infinite both;font-size:1.25rem}
+.typing-dots span:nth-child(2){animation-delay:.2s}.typing-dots span:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:0}40%{opacity:1}}
+.processing-bar{width:100%;height:3px;background:#e5e7eb;border-radius:2px;overflow:hidden;margin-top:.5rem}
+.processing-bar::after{content:'';display:block;width:40%;height:100%;background:#0f766e;border-radius:2px;animation:progress 1.5s ease-in-out infinite}
+@keyframes progress{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+.session-item{padding:.75rem 1rem;border-bottom:1px solid #f1f5f9;cursor:pointer;transition:background .15s;text-decoration:none;color:inherit;display:block}
+.session-item:hover{background:#f8fafc}.session-item.active{background:#ecfeff;border-left:3px solid #0f766e;padding-left:calc(1rem - 3px)}
+.session-item-name{font-size:.8125rem;font-weight:600;color:#0f172a}
+.session-item-meta{font-size:.6875rem;color:#64748b;margin-top:.125rem}
+.btn-new-chat{display:block;width:calc(100% - 1.5rem);margin:.75rem;padding:.6rem;background:#0f766e;color:#fff;border:none;border-radius:.7rem;font-size:.8125rem;font-weight:600;text-align:center;cursor:pointer}
+.btn-new-chat:hover{filter:brightness(.96)}
+.trace-steps{margin-top:.4rem;padding:.5rem .7rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:.6rem;font-size:.75rem}
+.trace-step{display:flex;align-items:flex-start;gap:.375rem;padding:.25rem 0;color:#475569}
+.trace-step + .trace-step{border-top:1px solid #f1f5f9}
+.trace-step .step-icon{flex-shrink:0;width:1.25rem;text-align:center}
+.trace-step--error{color:#dc2626}.trace-step--warn{color:#d97706}
+.trace-step--success{color:#059669}.trace-step--llm_call{color:#2563eb}
+.trace-step--tool_call,.trace-step--tool_result{color:#7c3aed}
+.trace-step--rag{color:#0891b2}.trace-step--input{color:#475569}
+details.agent-trace{margin-top:.5rem}
+details.agent-trace > summary{cursor:pointer;font-size:.6875rem;color:#64748b;user-select:none;list-style:none;display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .5rem;border-radius:.4rem}
+details.agent-trace > summary:hover{background:#f1f5f9;color:#334155}
+details.agent-trace > summary::-webkit-details-marker{display:none}
+details.agent-trace[open] > summary{margin-bottom:.25rem}
+.status-pill{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .55rem;border-radius:999px;font-size:.6875rem;font-weight:700;border:1px solid}
+.status-running{background:#fffbeb;color:#92400e;border-color:#fde68a}
+.status-waiting{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.status-completed{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.status-failed{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+@media (max-width: 900px){.chat-layout{flex-direction:column;height:auto;min-height:70vh}.chat-sidebar{width:100%;max-height:240px}.message{max-width:92%}}
 </style>
 {% endblock %}
 {% block conteudo %}
-{% if ia_nao_conectada %}
-<div class="p-3 mb-4 rounded-lg bg-warning-amber/10 border border-warning-amber/30 text-warning-amber text-xs flex items-center gap-2" role="alert">
-    <span class="material-symbols-outlined text-sm">warning</span>
-    <span>Nenhum modelo LLM configurado para este tenant. A IA <strong>ainda não está conectada</strong> — configure em Configurações → LLM.</span>
-</div>
-{% endif %}
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-gutter h-[calc(100vh-140px)]">
-    <!-- Sidebar -->
-    <div class="bg-surface-container-lowest border border-border-muted rounded-xl p-4 flex flex-col h-full overflow-hidden">
-        <div class="mb-4">
-            <h3 class="font-headline-md text-lg font-bold text-on-surface mb-3">Iniciar Conversa</h3>
-            <form method="post" action="{% url 'interface_no_code:nova_sessao' %}" class="space-y-3">
-                {% csrf_token %}
-                <select name="agente_id" required class="w-full px-3 py-2 text-sm rounded-lg border border-border-muted bg-surface focus:outline-none focus:border-primary">
-                    <option value="">Selecione um Agente...</option>
-                    {% for agente in agentes %}
-                    <option value="{{ agente.id }}">{{ agente.name }}</option>
-                    {% endfor %}
-                </select>
-                <input type="text" name="assunto" placeholder="Assunto (opcional)" class="w-full px-3 py-2 text-sm rounded-lg border border-border-muted bg-surface focus:outline-none focus:border-primary">
-                <textarea name="mensagem" rows="2" required placeholder="Como posso te ajudar?" class="w-full px-3 py-2 text-sm rounded-lg border border-border-muted bg-surface focus:outline-none focus:border-primary"></textarea>
-                <button type="submit" class="w-full py-2 bg-primary text-on-primary font-semibold text-xs rounded-lg hover:bg-surface-deep transition-colors flex items-center justify-center gap-1">
-                    <span class="material-symbols-outlined text-sm">send</span> Iniciar Chat
-                </button>
-            </form>
-        </div>
-        <div class="flex-1 overflow-y-auto border-t border-border-muted pt-3">
-            <h4 class="text-xs font-semibold text-on-surface-variant uppercase tracking-wider mb-2">Sessoes Recentes</h4>
-            <div class="space-y-1">
-                {% for sessao in sessions %}
-                <a href="{% url 'interface_no_code:chat_agente_sessao' sessao.id %}" class="session-item flex items-center justify-between p-2.5 rounded-lg border border-transparent text-xs text-on-surface {% if active_session.id == sessao.id %}active{% endif %}">
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center gap-1.5">
-                            <span class="text-[10px] text-on-surface-variant font-mono">{{ sessao.id|truncatechars:8 }}</span>
-                            <span class="font-medium truncate">{{ sessao.subject|default:sessao.agent_template.name }}</span>
-                        </div>
-                        <p class="text-[10px] text-on-surface-variant mt-0.5 truncate">{{ sessao.agent_template.name }}</p>
-                    </div>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ml-1 {% if sessao.status == 'RUNNING' %}bg-success-vibrant/10 text-success-vibrant{% elif sessao.status == 'COMPLETED' %}bg-surface-variant text-on-surface-variant{% elif sessao.status == 'FAILED' %}bg-red-100 text-red-700{% elif sessao.status == 'WAITING_FOR_APPROVAL' %}bg-warning-amber/10 text-warning-amber{% else %}bg-surface-variant text-on-surface-variant{% endif %}">
-                        {{ sessao.get_status_display }}
-                    </span>
-                </a>
-                {% empty %}
-                <p class="text-xs text-on-surface-variant p-2">Nenhuma conversa encontrada.</p>
-                {% endfor %}
+<div class="chat-layout">
+    <aside class="chat-sidebar" aria-label="Sessões e nova conversa">
+        <div class="px-4 pt-4 pb-2 flex items-center justify-between">
+            <div>
+                <h3 class="text-sm font-semibold text-ink m-0">Chat & Sessões</h3>
+                <p class="text-[11px] text-muted m-0">Converse e retome histórico</p>
             </div>
         </div>
-    </div>
-
-    <!-- Area da Conversa -->
-    <div class="lg:col-span-2 bg-surface-container-lowest border border-border-muted rounded-xl flex flex-col h-full overflow-hidden">
-        {% if active_session %}
-        <!-- Header -->
-        <div class="p-4 border-b border-border-muted flex justify-between items-center bg-surface-container-low">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-lg bg-primary-fixed flex items-center justify-center">
-                    <span class="material-symbols-outlined text-on-primary-fixed">smart_toy</span>
+        <button class="btn-new-chat" onclick="document.getElementById('new-chat-form').classList.toggle('hidden')">+ Nova conversa</button>
+        <div id="new-chat-form" class="{% if active_session %}hidden{% endif %} px-4 pb-3 border-b border-line">
+            <form method="post" action="{% url 'interface_no_code:nova_sessao' %}" class="space-y-2.5">
+                {% csrf_token %}
+                <div>
+                    <label class="block text-xs text-muted mb-1">Colaborador (agente)</label>
+                    <select name="agente_id" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-accent">
+                        {% for ag in agentes %}
+                        <option value="{{ ag.id }}">{{ ag.name }} ({{ ag.get_life_status_display }})</option>
+                        {% empty %}
+                        <option value="">Nenhum colaborador disponível</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div>
-                    <div class="flex items-center gap-2">
-                        <h3 class="font-bold text-on-surface text-sm m-0">{{ active_session.agent_template.name }}</h3>
-                        <span class="text-[10px] text-on-surface-variant font-mono bg-surface-container-high px-1.5 py-0.5 rounded">#{{ active_session.id|truncatechars:8 }}</span>
+                    <label class="block text-xs text-muted mb-1">Assunto <span class="opacity-70">(opcional)</span></label>
+                    <input type="text" name="assunto" placeholder="Ex.: Análise de vendas Q1" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:border-accent" />
+                </div>
+                <div>
+                    <label class="block text-xs text-muted mb-1">Mensagem inicial</label>
+                    <textarea name="mensagem" rows="2" placeholder="Como posso ajudar?" class="w-full bg-surface border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted/60 resize-none focus:outline-none focus:border-accent"></textarea>
+                </div>
+                <button type="submit" class="w-full bg-accent text-white py-2 rounded-lg text-sm font-semibold hover:opacity-95 transition">Iniciar</button>
+            </form>
+        </div>
+        <div class="flex-1 overflow-y-auto">
+            {% for sess in sessoes_recentes %}
+            <a href="{% url 'interface_no_code:chat_agente_sessao' sess.id %}" class="session-item {% if active_session and active_session.id == sess.id %}active{% endif %}">
+                <div class="session-item-name">{{ sess.agent_template.name }}</div>
+                <div class="session-item-meta">{{ sess.subject|default:"Sem assunto"|truncatechars:32 }} · {{ sess.get_status_display }} · {{ sess.updated_at|date:"d/m H:i" }}</div>
+            </a>
+            {% empty %}
+            <div class="p-4 text-xs text-muted text-center">Nenhuma sessão ainda. Inicie uma conversa.</div>
+            {% endfor %}
+        </div>
+    </aside>
+
+    <section class="chat-main" aria-label="Conversa">
+        {% if active_session %}
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-3 border-b border-line bg-white">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-accent-soft flex items-center justify-center shrink-0"><span class="ms text-accent" aria-hidden="true">smart_toy</span></div>
+                <div class="min-w-0">
+                    <div class="font-semibold text-sm text-ink truncate">{{ active_session.agent_template.name }}</div>
+                    <div class="text-xs text-muted truncate">
+                        {% if active_session.subject %}{{ active_session.subject|truncatechars:48 }} · {% endif %}{{ active_session.updated_at|date:"d/m H:i" }}
                     </div>
-                    <p class="text-xs text-on-surface-variant m-0">
-                        {% if active_session.subject %}{{ active_session.subject }}{% else %}{{ active_session.agent_template.role|default:"Assistente" }}{% endif %}
-                    </p>
                 </div>
             </div>
-            <div class="flex items-center gap-2">
-                <span class="px-2.5 py-1 rounded-full text-xs font-semibold {% if active_session.status == 'RUNNING' %}bg-success-vibrant/10 text-success-vibrant{% elif active_session.status == 'COMPLETED' %}bg-surface-variant text-on-surface-variant{% elif active_session.status == 'FAILED' %}bg-red-100 text-red-700{% else %}bg-warning-amber/10 text-warning-amber{% endif %}" data-session-status="{{ active_session.status }}">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="status-pill {% if active_session.status == 'RUNNING' %}status-running{% elif active_session.status == 'WAITING_FOR_APPROVAL' %}status-waiting{% elif active_session.status == 'COMPLETED' %}status-completed{% elif active_session.status == 'FAILED' %}status-failed{% else %}status-waiting{% endif %}">
+                    <span class="w-1.5 h-1.5 rounded-full {% if active_session.status == 'RUNNING' %}bg-warning animate-pulse{% elif active_session.status == 'FAILED' %}bg-danger{% elif active_session.status == 'COMPLETED' %}bg-success{% else %}bg-accent{% endif %}"></span>
                     {{ active_session.get_status_display }}
                 </span>
-                {% if active_session.status == "RUNNING" or active_session.status == "WAITING_FOR_APPROVAL" %}
+                <span class="text-[10px] font-mono text-muted/70 select-all" title="ID da Sessão">ID: {{ active_session.id|truncatechars:13 }}</span>
+                <a href="{% url 'interface_no_code:relatorio_sessao' active_session.id %}" class="text-xs font-semibold text-accent hover:underline">Relatório</a>
+                {% if active_session.status == 'RUNNING' or active_session.status == 'WAITING_FOR_APPROVAL' %}
                 <form method="post" action="{% url 'interface_no_code:encerrar_sessao' active_session.id %}" class="inline" onsubmit="return confirm('Encerrar esta sessao?')">
                     {% csrf_token %}
-                    <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 hover:bg-red-100 transition-colors flex items-center gap-1">
-                        <span class="material-symbols-outlined text-sm">stop_circle</span> Encerrar
-                    </button>
+                    <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-danger bg-danger-soft/60 border border-danger/20 rounded-lg hover:bg-danger-soft transition-colors">Encerrar</button>
                 </form>
                 {% endif %}
             </div>
         </div>
 
-        <!-- Processing bar -->
-        {% if active_session.status == "RUNNING" %}
-        <div class="processing-bar"></div>
-        {% endif %}
-
-        <!-- Messages -->
-        <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-4 scroll-smooth">
+        <div class="chat-messages" id="chat-messages">
             {% for msg in historico %}
-            {% if msg.role == 'user' or msg.role == 'assistant' %}
-            <div class="flex flex-col {% if msg.role == 'user' %}items-end{% else %}items-start{% endif %}">
-                <div class="max-w-[85%] rounded-2xl px-4 py-3 text-sm {% if msg.role == 'user' %}bg-primary text-on-primary rounded-br-md{% else %}bg-surface border border-border-muted text-on-surface rounded-bl-md{% endif %}">
-                    {% if msg.role != 'user' %}
-                    <p class="text-[10px] font-bold opacity-60 mb-1">{{ active_session.agent_template.name }}</p>
-                    {% endif %}
-                    <div class="chat-content">{{ msg.content }}</div>
-                    {% if msg.role == 'assistant' and live_status.steps %}
+            {% if msg.role == "user" or msg.role == "assistant" or msg.role == "system" %}
+            <div class="message message-{{ msg.role }}">
+                <div class="message-role">{% if msg.role == 'user' %}Você{% elif msg.role == 'assistant' %}Colaborador{% else %}{{ msg.role }}{% endif %}</div>
+                <div class="message-content">
+                    {% if msg.role == "assistant" %}
+                    <span class="chat_md">{{ msg.content|escape }}</span>
+                    {% if msg.trace and msg.trace.steps %}
                     <details class="agent-trace">
-                        <summary>Como cheguei nesta resposta &#9656;</summary>
-                        <div class="trace-steps">
-                            {% for step in live_status.steps %}
+                        <summary><span class="ms" style="font-size:14px" aria-hidden="true">manage_search</span> {{ msg.trace.steps|length }} etapas &middot; {{ msg.trace.turn }} turno{{ msg.trace.turn|pluralize:"s" }}{% if msg.trace.duration_ms %} &middot; {{ msg.trace.duration_ms }}ms{% endif %} <span class="opacity-60">(trace)</span></summary>
+                        <div class="trace-steps" aria-label="Etapas de execução, ferramentas e RAG">
+                            {% for step in msg.trace.steps %}
                             <div class="trace-step trace-step--{{ step.type }}">
                                 <span class="step-icon" data-step-type="{{ step.type }}"></span>
                                 <span class="step-text">
@@ -230,244 +218,323 @@ if (typeof marked !== 'undefined') {
                         </div>
                     </details>
                     {% endif %}
+                    {% else %}
+                    {{ msg.content|linebreaksbr }}
+                    {% endif %}
                 </div>
             </div>
             {% endif %}
             {% empty %}
-            <div class="h-full flex items-center justify-center text-center p-8">
-                <div>
-                    <span class="material-symbols-outlined text-4xl text-on-surface-variant mb-3 block opacity-30">chat</span>
-                    <p class="text-sm text-on-surface-variant">Sessao iniciada. Digite sua mensagem abaixo.</p>
+            <div class="flex-1 flex items-center justify-center py-10">
+                <div class="text-center max-w-sm">
+                    <span class="ms text-4xl text-muted/40 mb-2 block" aria-hidden="true">chat_bubble</span>
+                    <p class="text-sm font-semibold text-ink m-0">Nenhuma mensagem ainda</p>
+                    <p class="text-xs text-muted mt-1">Envie uma mensagem para iniciar a conversa com este colaborador.</p>
                 </div>
             </div>
             {% endfor %}
-            {% if active_session.status == "RUNNING" %}
-            <div class="flex items-start" id="typing-indicator">
-                <div class="max-w-[85%] rounded-2xl rounded-bl-md px-4 py-3 bg-surface border border-border-muted">
-                    <p class="text-[10px] font-bold opacity-60 mb-1">{{ active_session.agent_template.name }}</p>
-                    <div class="flex items-center gap-2">
-                        <div class="typing-indicator">
-                            <div class="dot"></div>
-                            <div class="dot"></div>
-                            <div class="dot"></div>
-                        </div>
-                        <span id="live-phase" class="live-phase" style="display:none;">
-                            <span class="pulse"></span>
-                            <span id="live-phase-text">Processando...</span>
-                        </span>
-                    </div>
-                </div>
-            </div>
-            {% endif %}
-        </div>
 
-        <!-- Input Area -->
-        <div class="chat-input-area p-4">
-            {% if active_session.status == "WAITING_FOR_APPROVAL" %}
-            <div class="p-3 rounded-lg bg-warning-amber/10 text-warning-amber text-xs flex items-center justify-between mb-3">
-                <span>Acao suspensa aguardando aprovacao humana.</span>
-                <a href="{% url 'interface_no_code:inbox_aprovacao' %}" class="font-bold underline">Ir para Inbox</a>
+            {% if active_session.status == 'RUNNING' %}
+            <div id="typing-indicator" class="typing-indicator" aria-live="polite">
+                <div class="flex items-center gap-2"><span class="ms sm text-accent" aria-hidden="true">progress_activity</span><span>Processando resposta…</span></div>
+                <div class="typing-dots"><span>.</span><span>.</span><span>.</span></div>
+                <div class="processing-bar"></div>
+                <p id="typing-stage" class="text-[11px] text-muted mt-2 m-0">Iniciando processamento… Atualiza automaticamente.</p>
             </div>
             {% endif %}
-            {% if active_session.status != "COMPLETED" and active_session.status != "FAILED" %}
-            <form id="chat-form" method="post" action="{% url 'interface_no_code:chat_agente_sessao' active_session.id %}" enctype="multipart/form-data" class="flex flex-col gap-2">
-                {% csrf_token %}
-                <div id="attachment-preview" class="hidden flex-wrap gap-2"></div>
-                <div class="flex gap-2 items-end">
-                    <label class="p-2.5 rounded-lg border border-border-muted bg-surface hover:bg-surface-variant/20 cursor-pointer transition-colors shrink-0" title="Anexar arquivo">
-                        <span class="material-symbols-outlined text-sm">attach_file</span>
-                        <input type="file" id="file-input" name="anexos" multiple class="hidden" accept=".pdf,.docx,.xlsx,.csv,.pptx,.txt,.md,.json,.py,.js,.html,.css,.png,.jpg,.jpeg,.gif">
-                    </label>
-                    <textarea id="chat-input" name="mensagem" placeholder="{% if active_session.status == 'RUNNING' %}Aguarde ou envie outra mensagem...{% else %}Digite sua mensagem...{% endif %}" class="chat-input flex-1 px-4 py-2.5 rounded-xl text-sm" rows="1"></textarea>
-                    <button type="submit" class="send-btn px-4 py-2.5 bg-primary text-on-primary font-semibold text-xs rounded-xl hover:bg-surface-deep transition-colors flex items-center gap-1 shrink-0">
-                        <span class="material-symbols-outlined text-sm">send</span>
-                    </button>
-                </div>
-            </form>
-            {% elif active_session.status == "FAILED" %}
-            <div class="p-3 rounded-lg bg-red-50 border border-red-200 mb-3">
-                <div class="flex items-start gap-2">
-                    <span class="material-symbols-outlined text-red-500 text-sm mt-0.5">error</span>
-                    <div class="flex-1">
-                        <p class="text-xs font-semibold text-red-700 m-0">O agente encontrou um problema.</p>
-                        {% if state_data.aprovacao and state_data.aprovacao.erro %}
-                        <p class="text-[10px] text-red-600 m-0 mt-1 font-mono">{{ state_data.aprovacao.erro|truncatechars:200 }}</p>
+
+            {% if active_session.status == 'FAILED' %}
+            <div class="message message-system" style="background:#FEF2F2;color:#991B1B;border-color:#FECACA;" role="alert">
+                <div class="message-content">
+                    <strong>O agente encontrou um problema.</strong><br/>
+                    <span class="text-sm">
+                        {% if active_session.state_data.terminal_motivo %}
+                            {{ active_session.state_data.terminal_motivo|truncatechars:280 }}
+                        {% elif active_session.state_data.aprovacao.erro %}
+                            {{ active_session.state_data.aprovacao.erro|truncatechars:280 }}
+                        {% elif active_session.state_data.aprovacao.reason %}
+                            {{ active_session.state_data.aprovacao.reason|truncatechars:280 }}
                         {% else %}
-                        <p class="text-[10px] text-red-600 m-0 mt-1">Detalhes nao disponiveis. Verifique o relatorio da sessao.</p>
+                            Falha sem motivo detalhado registrado. Abra o relatório para ver a trilha e os logs.
                         {% endif %}
-                    </div>
+                    </span>
+                </div>
+                <div class="mt-2 flex flex-wrap gap-2">
+                    <form method="post" action="{% url 'interface_no_code:retry_sessao' active_session.id %}" class="inline">
+                        {% csrf_token %}
+                        <button type="submit" class="px-4 py-2 bg-accent text-white text-sm font-semibold rounded-lg hover:opacity-95 transition-colors">Tentar Novamente</button>
+                    </form>
+                    <a href="{% url 'interface_no_code:relatorio_sessao' active_session.id %}" class="px-4 py-2 bg-white border border-danger/20 text-danger text-sm font-semibold rounded-lg hover:bg-danger-soft/40">Ver relatório</a>
                 </div>
             </div>
-            <div class="flex items-center justify-between">
-                <form method="post" action="{% url 'interface_no_code:retry_sessao' active_session.id %}" class="inline">
+            {% endif %}
+
+            {% if active_session.status == 'WAITING_FOR_APPROVAL' %}
+            <div class="message message-system" style="background:#FFFBEB;color:#92400E;border-color:#FDE68A;" role="status">
+                <div class="message-content">
+                    <strong>Acao suspensa aguardando aprovacao humana.</strong><br/>
+                    <span class="text-sm">Uma ação sensível precisa de decisão antes de continuar.</span><br/>
+                    <a href="{% url 'interface_no_code:inbox_aprovacao' %}" class="underline font-semibold">Ir para Inbox</a> para aprovar ou rejeitar.
+                </div>
+                <form method="post" action="{% url 'interface_no_code:encerrar_sessao' active_session.id %}" class="inline">
                     {% csrf_token %}
-                    <button type="submit" class="px-4 py-2 bg-primary text-on-primary font-semibold text-xs rounded-xl hover:bg-surface-deep transition-colors flex items-center gap-1">
-                        <span class="material-symbols-outlined text-sm">refresh</span> Tentar Novamente
-                    </button>
+                    <button type="submit" class="mt-2 px-3 py-1.5 text-xs font-semibold text-danger bg-danger-soft/50 border border-danger/20 rounded-lg hover:bg-danger-soft">Encerrar sessao</button>
                 </form>
-                <div class="flex items-center gap-3">
-                    <a href="{% url 'interface_no_code:relatorio_sessao' active_session.id %}" class="text-xs text-primary font-semibold hover:underline">Ver Relatorio</a>
-                    <form method="post" action="{% url 'interface_no_code:encerrar_sessao' active_session.id %}" class="inline">
-                        {% csrf_token %}
-                        <button type="submit" class="text-xs text-on-surface-variant hover:text-red-600 transition-colors">Limpar</button>
-                    </form>
+            </div>
+            {% endif %}
+
+            {% if active_session.status == 'COMPLETED' %}
+            {% if 'resumível' in active_session.state_data.terminal_motivo|default:'' %}
+            <div class="message message-system" style="background:#FFFBEB;color:#92400E;border-color:#FDE68A;" role="status">
+                <div class="message-content">
+                    {% if 'aviso de turnos do input' in active_session.state_data.terminal_motivo|default:'' %}
+                    <strong>Aviso de turnos deste input.</strong><br/>
+                    <span class="text-sm">O colaborador usou muitos turnos neste input sem concluir. Envie <strong>continuar</strong> para retomar de onde parou, ou escreva uma nova mensagem para <strong>reformular</strong> a solicitação.</span>
+                    {% else %}
+                    <strong>Pausa por orçamento da etapa.</strong><br/>
+                    <span class="text-sm">O colaborador usou os turnos desta etapa e pode continuar. Envie <strong>continuar</strong> (ou uma nova instrução) para retomar.</span>
+                    {% endif %}
                 </div>
             </div>
             {% else %}
-            <div class="flex items-center justify-between">
-                <a href="{% url 'interface_no_code:relatorio_sessao' active_session.id %}" class="text-xs text-primary font-semibold hover:underline">Ver Relatorio Final da Sessao</a>
-                <form method="post" action="{% url 'interface_no_code:encerrar_sessao' active_session.id %}" class="inline">
-                    {% csrf_token %}
-                    <button type="submit" class="text-xs text-on-surface-variant hover:text-red-600 transition-colors">Limpar</button>
-                </form>
+            <div class="message message-system" style="background:#F0FDF4;color:#166534;border-color:#BBF7D0;">
+                <div class="message-content">
+                    Sessão concluída. Você pode continuar enviando uma nova mensagem ou revisar o resultado.
+                    <a href="{% url 'interface_no_code:relatorio_sessao' active_session.id %}" class="underline font-semibold">Ver Relatorio Final da Sessao</a>
+                </div>
             </div>
             {% endif %}
+            {% endif %}
         </div>
-        {% else %}
-        <div class="h-full flex flex-col items-center justify-center text-center p-8">
-            <span class="material-symbols-outlined text-5xl text-on-surface-variant mb-2 opacity-30">chat</span>
-            <h3 class="text-base font-bold text-on-surface">Selecione uma Conversa</h3>
-            <p class="text-xs text-on-surface-variant max-w-xs mt-1">Inicie um novo chat ou escolha uma conversa recente no menu lateral.</p>
+
+        {% if artifacts %}
+        <div class="border-t border-line bg-slate-50/70 px-5 py-3">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="ms sm text-accent" aria-hidden="true">folder_open</span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-muted">Arquivos gerados</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                {% for a in artifacts %}
+                <a href="{% url 'interface_no_code:download_artefato_sessao' active_session.id a.id %}" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-line bg-white hover:border-accent/40 hover:bg-accent-soft/20 transition text-sm text-ink no-underline">
+                    <span class="ms sm text-accent" aria-hidden="true">download</span>
+                    <span class="font-medium">{{ a.nome_arquivo }}</span>
+                    <span class="text-[11px] text-muted">{{ a.tamanho_bytes|filesizeformat }}</span>
+                </a>
+                {% endfor %}
+            </div>
         </div>
         {% endif %}
-    </div>
+
+        {% if active_session.status == 'RUNNING' or active_session.status == 'COMPLETED' %}
+        <div class="chat-input-area">
+            <form method="post" id="chat-form" class="chat-input-form" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="file" name="anexos" id="anexos-input" multiple style="display:none" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg">
+                <button type="button" onclick="document.getElementById('anexos-input').click()" title="Anexar arquivos" aria-label="Anexar arquivos" style="background:#fff;color:#64748b;border:1px solid #e5e7eb;padding:0.75rem;border-radius:0.9rem;height:2.75rem;cursor:pointer;display:flex;align-items:center;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">attach_file</span>
+                </button>
+                <textarea name="mensagem" id="chat-input" rows="1" placeholder="Escreva sua mensagem... (Enter envia, Shift+Enter quebra linha)" {% if active_session.status == 'RUNNING' %}disabled{% endif %}></textarea>
+                <button type="submit" id="btn-send" {% if active_session.status == 'RUNNING' %}disabled{% endif %}>
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span> Enviar
+                </button>
+            </form>
+            <div id="anexos-preview" style="display:flex;gap:0.375rem;flex-wrap:wrap;margin-top:0.375rem;"></div>
+            <p class="text-[11px] text-muted mt-1.5 m-0">Trace, fontes e detalhes de RAG/ferramentas ficam em cada resposta (progressive disclosure).</p>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="flex-1 flex items-center justify-center text-muted bg-surface/30">
+            <div class="text-center max-w-md px-6">
+                <div class="w-14 h-14 rounded-2xl bg-surface border border-line flex items-center justify-center mx-auto mb-3"><span class="ms text-3xl text-muted" aria-hidden="true">forum</span></div>
+                <p class="text-lg font-semibold text-ink m-0">Selecione ou inicie uma conversa</p>
+                <p class="text-sm mt-1 text-muted">Escolha um colaborador na barra lateral, defina um assunto (opcional) e envie sua mensagem. O progresso e o trace aparecem durante a execução.</p>
+            </div>
+        </div>
+        {% endif %}
+    </section>
 </div>
 
 <script>
-(function() {
-    var chatMessages = document.getElementById('chat-messages');
-    if (!chatMessages) return;
-
-    function scrollToBottom() {
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-    }
-    scrollToBottom();
-
-    // Clean markdown rendering - strip excessive formatting
-    function renderMarkdown() {
-        document.querySelectorAll('.chat-content').forEach(function(el) {
-            var raw = el.textContent || el.innerText;
-            if (!raw || !raw.trim()) return;
-            try {
-                if (typeof marked !== 'undefined') {
-                    var cleaned = raw
-                        .replace(/^<prompt>[\s\S]*?<\/prompt>/gi, '')
-                        .replace(/^Voce\s+Voce/gm, 'Voce')
-                        .replace(/^-{3,}/gm, '')
-                        .replace(/^\*{3,}/gm, '');
-                    if (cleaned.trim()) {
-                        el.innerHTML = marked.parse(cleaned.trim());
+document.addEventListener('DOMContentLoaded', function() {
+    if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
+        document.querySelectorAll('.chat_md').forEach(function(el) {
+            var cleaned = (el.textContent || el.innerText || '')
+                .replace(/^\[?SystemMessage[^\]]*\]?\s*/gi, '')
+                .replace(/^###\s*System[^\n]*\n?/gim, '')
+                .trim();
+            if (cleaned) {
+                try {
+                    var parsed = marked.parse(cleaned.trim());
+                    if (parsed && typeof parsed.then === 'function') {
+                        parsed.then(function(html) {
+                            el.innerHTML = DOMPurify.sanitize(typeof html === 'string' ? html : String(html));
+                        }).catch(function() {
+                            el.textContent = cleaned;
+                        });
+                    } else {
+                        el.innerHTML = DOMPurify.sanitize(typeof parsed === 'string' ? parsed : String(parsed));
                     }
+                } catch (e) {
+                    el.textContent = cleaned;
                 }
-            } catch(e) {
-                console.warn('Markdown error:', e);
             }
         });
-        // Adiciona botao copiar em cada bloco de codigo
-        document.querySelectorAll('.chat-content pre').forEach(function(pre) {
-            if (pre.querySelector('.code-copy-btn')) return;
-            var btn = document.createElement('button');
-            btn.className = 'code-copy-btn';
-            btn.type = 'button';
-            btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px">content_copy</span> Copiar';
-            btn.addEventListener('click', function() {
-                var code = pre.querySelector('code');
-                var text = code ? code.textContent : pre.textContent;
-                navigator.clipboard.writeText(text).then(function() {
-                    btn.classList.add('copied');
-                    btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px">check</span> Copiado';
-                    setTimeout(function() {
-                        btn.classList.remove('copied');
-                        btn.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px">content_copy</span> Copiar';
-                    }, 2000);
-                });
-            });
-            pre.appendChild(btn);
+    }
+
+    if (typeof hljs !== 'undefined') {
+        document.querySelectorAll('.message-content pre code').forEach(function(block) {
+            hljs.highlightElement(block);
         });
     }
-    renderMarkdown();
-    scrollToBottom();
 
-    // Input auto-resize + Enter to send
+    var iconMap = {
+        'input': '\u{1F4E5}', 'output': '\u{1F4E4}', 'start': '\u{25B6}',
+        'llm_call': '\u{1F916}', 'llm_response': '\u{1F4AC}', 'llm_error': '\u{274C}',
+        'llm_retry': '\u{1F504}', 'llm_no_response': '\u{26A0}',
+        'tool_call': '\u{1F527}', 'tool_result': '\u{2705}',
+        'rag': '\u{1F4DA}', 'rag_skip': '\u{23ED}',
+        'gate': '\u{1F6E1}', 'gate_approved': '\u{2705}', 'gate_rejected': '\u{1F6AB}',
+        'guardrail_pre': '\u{1F512}', 'guardrail_post': '\u{1F50D}',
+        'prompt_assembly': '\u{1F4DD}', 'cost_gate': '\u{1F4B0}',
+        'warn': '\u{26A0}', 'error': '\u{274C}', 'success': '\u{2705}',
+        'warn_no_artifact': '\u{26A0}', 'warn_limit': '\u{26A0}', 'warn_tool_calls': '\u{26A0}',
+        'info': '\u{2139}'
+    };
+    document.querySelectorAll('.step-icon[data-step-type]').forEach(function(el) {
+        var t = el.getAttribute('data-step-type');
+        el.textContent = iconMap[t] || '\u{2022}';
+    });
+
+    var chatMessages = document.getElementById('chat-messages');
+    if (chatMessages) { chatMessages.scrollTop = chatMessages.scrollHeight; }
+
     var chatInput = document.getElementById('chat-input');
     if (chatInput) {
-        chatInput.addEventListener('input', function() {
-            this.style.height = 'auto';
-            this.style.height = Math.min(this.scrollHeight, 120) + 'px';
-        });
-        chatInput.focus();
         chatInput.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 var form = document.getElementById('chat-form');
-                if (form) form.submit();
+                if (form && chatInput.value.trim()) { form.submit(); }
+            }
+        });
+        chatInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 160) + 'px';
+        });
+    }
+
+    var anexosInput = document.getElementById('anexos-input');
+    var anexosPreview = document.getElementById('anexos-preview');
+    if (anexosInput && anexosPreview) {
+        anexosInput.addEventListener('change', function() {
+            anexosPreview.innerHTML = '';
+            for (var i = 0; i < this.files.length; i++) {
+                var chip = document.createElement('span');
+                chip.style.cssText = 'display:inline-flex;align-items:center;gap:0.25rem;padding:0.25rem 0.5rem;background:#F1F5F9;border:1px solid #E2E8F0;border-radius:0.375rem;font-size:0.75rem;color:#475569;';
+                var icon = document.createElement('span');
+                icon.className = 'material-symbols-outlined';
+                icon.style.fontSize = '14px';
+                icon.textContent = 'description';
+                var name = document.createTextNode(this.files[i].name);
+                chip.appendChild(icon);
+                chip.appendChild(name);
+                anexosPreview.appendChild(chip);
             }
         });
     }
 
-    // Polling JSON - 2s interval via /chat/<id>/ajax/
+    function descreverEtapa(live) {
+        if (!live) return 'Iniciando processamento\u2026 Atualiza automaticamente.';
+        var steps = live.steps || [];
+        if (!steps.length) {
+            var phase0 = live.phase || 'idle';
+            if (phase0 === 'thinking' || phase0 === 'llm') return 'Gerando resposta com o modelo\u2026 Atualiza automaticamente.';
+            if (phase0 === 'tool') return 'Acessando ferramentas\u2026 Atualiza automaticamente.';
+            if (phase0 === 'rag') return 'Consultando base de conhecimento (RAG)\u2026 Atualiza automaticamente.';
+            return 'Iniciando processamento\u2026 Atualiza automaticamente.';
+        }
+        var last = steps[steps.length - 1];
+        var type = last.type || '';
+        var tool = last.tool_name || '';
+        var content = (last.content || '');
+        var cl = content.toLowerCase();
+
+        if (type === 'tool_call' || type === 'tool') {
+            var nome = tool || '';
+            var isMcp = nome.indexOf('mcp_') === 0 || nome.indexOf('mcp.') === 0;
+            var isSkill = nome.toLowerCase().indexOf('skill') !== -1;
+            var isA2a = nome.indexOf('a2a_') === 0 || nome.toLowerCase().indexOf('delegar') !== -1;
+            if (last.result === 'denied' || cl.indexOf('bloqueou') !== -1) {
+                if (cl.indexOf('pol\u00edtica') !== -1 || cl.indexOf('politica') !== -1) {
+                    return 'Validando governan\u00e7a: acesso bloqueado por pol\u00edtica' + (nome ? ' (' + nome + ')' : '') + '. Atualiza automaticamente.';
+                }
+                return 'Validando governan\u00e7a: execu\u00e7\u00e3o bloqueada' + (nome ? ' (' + nome + ')' : '') + '. Atualiza automaticamente.';
+            }
+            if (type === 'tool_call') {
+                if (isMcp) return 'Acessando MCP: ' + nome + '\u2026 Atualiza automaticamente.';
+                if (isSkill) return 'Acessando skill: ' + nome + '\u2026 Atualiza automaticamente.';
+                if (isA2a) return 'Acessando agente (A2A): ' + nome + '\u2026 Atualiza automaticamente.';
+                return 'Acessando ferramenta: ' + nome + '\u2026 Atualiza automaticamente.';
+            }
+            if (isMcp) return 'MCP consultado: ' + nome + '. Processando\u2026 Atualiza automaticamente.';
+            if (isSkill) return 'Skill consultada: ' + nome + '. Processando\u2026 Atualiza automaticamente.';
+            if (isA2a) return 'Agente (A2A) consultado: ' + nome + '. Processando\u2026 Atualiza automaticamente.';
+            return 'Ferramenta consultada: ' + nome + '. Processando\u2026 Atualiza automaticamente.';
+        }
+
+        if (type === 'anonimizacao') return 'Passou pelo n\u00f3 de anonimiza\u00e7\u00e3o de dados sens\u00edveis. Atualiza automaticamente.';
+        if (type === 'guardrail_pre' || type === 'guardrail') return 'Governan\u00e7a e pol\u00edticas validadas. Preparando contexto\u2026 Atualiza automaticamente.';
+        if (type === 'guardrail_post') return 'Valida\u00e7\u00e3o final de governan\u00e7a conclu\u00edda. Finalizando\u2026 Atualiza automaticamente.';
+        if (type === 'gate') {
+            if (last.result === 'denied' || last.result === 'rejected') return 'Governan\u00e7a: a\u00e7\u00e3o bloqueada ou rejeitada. Atualiza automaticamente.';
+            if (last.result === 'approved' || last.result === 'approved_auto') return 'Governan\u00e7a aprovada. Executando pr\u00f3xima etapa\u2026 Atualiza automaticamente.';
+            return 'Validando governan\u00e7a e aprova\u00e7\u00e3o\u2026 Atualiza automaticamente.';
+        }
+        if (type === 'rag') return 'Consultando base de conhecimento (RAG)\u2026 Atualiza automaticamente.';
+        if (type === 'prompt_assembly' || type === 'prompt') return 'Montando contexto e instru\u00e7\u00f5es do agente\u2026 Atualiza automaticamente.';
+        if (type === 'memory') return 'Consultando mem\u00f3ria ag\u00eantica\u2026 Atualiza automaticamente.';
+        if (type === 'thinking') return 'Gerando resposta com o modelo\u2026 Atualiza automaticamente.';
+        if (type === 'llm' || type === 'llm_call' || type === 'llm_response') {
+            if (last.has_tools || (last.tool_calls && last.tool_calls.length)) return 'Modelo solicitou uso de ferramentas. Validando governan\u00e7a\u2026 Atualiza automaticamente.';
+            return 'Processando resposta do modelo\u2026 Atualiza automaticamente.';
+        }
+        if (type === 'llm_error' || type === 'llm_retry' || type === 'llm_no_response') return 'Recuperando comunica\u00e7\u00e3o com o modelo\u2026 Atualiza automaticamente.';
+        if (type === 'reflexao') return 'Revisando qualidade da resposta\u2026 Atualiza automaticamente.';
+        if (type === 'verificacao_proativa' || type === 'verificacao') return 'Verificando resultado e conformidade\u2026 Atualiza automaticamente.';
+        if (type === 'limite_turnos' || type === 'limite_orcamento') return 'Finalizando por limite de execu\u00e7\u00e3o\u2026 Atualiza automaticamente.';
+        if (type === 'paralelo_inicio' || type === 'paralelo_fim' || type === 'paralelo') return 'Executando tarefas em paralelo\u2026 Atualiza automaticamente.';
+        if (type === 'output' || type === 'success') return 'Finalizando resposta\u2026 Atualiza automaticamente.';
+        if (type === 'resume') return 'Retomando execu\u00e7\u00e3o\u2026 Atualiza automaticamente.';
+        if (type === 'input' || type === 'start') return 'Mensagem recebida. Iniciando processamento\u2026 Atualiza automaticamente.';
+        if (type === 'warn' || type === 'error') return 'Processando com alerta\u2026 Atualiza automaticamente.';
+        return 'Processando resposta\u2026 Atualiza automaticamente.';
+    }
+
     var sessionStatus = '{{ active_session.status|default:"" }}';
-    var sessionId = '{{ active_session.id|default:"" }}';
-    var livePhaseEl = document.getElementById('live-phase');
-    var livePhaseText = document.getElementById('live-phase-text');
-    var phaseLabels = {
-        'idle': 'Aguardando...',
-        'input': 'Processando input...',
-        'rag': 'Buscando contexto...',
-        'prompt_assembly': 'Montando prompt...',
-        'llm': 'Gerando resposta...',
-        'tool': 'Executando ferramenta...',
-        'gate': 'Verificando aprovacao...',
-        'done': 'Concluido'
-    };
-
-    if (sessionStatus === 'RUNNING' && sessionId) {
+    var chatAjaxUrl = {% if active_session %}"{% url 'interface_no_code:chat_status_ajax' active_session.id %}"{% else %}null{% endif %};
+    if (sessionStatus === 'RUNNING' || sessionStatus === 'WAITING_FOR_APPROVAL') {
         var pollCount = 0;
-        var maxPolls = 300;
-        var pollInterval = setInterval(function() {
+        var maxPolls = 90;
+        var statusAtual = sessionStatus;
+        var typingStage = document.getElementById('typing-stage');
+        function pollStatus() {
             pollCount++;
-            if (pollCount > maxPolls) { clearInterval(pollInterval); return; }
-            fetch('/chat/' + sessionId + '/ajax/', {
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                // Atualiza live phase indicator
-                if (livePhaseEl && livePhaseText && data.live_status) {
-                    var phase = data.live_status.phase || 'idle';
-                    var label = phaseLabels[phase] || phase;
-                    livePhaseText.textContent = label;
-                    livePhaseEl.style.display = (phase !== 'done' && phase !== 'idle') ? 'inline-flex' : 'none';
-                }
-                // Se sessao nao esta mais rodando, recarrega
-                if (data.status && data.status !== 'RUNNING' && data.status !== 'WAITING_FOR_APPROVAL') {
-                    clearInterval(pollInterval);
-                    window.location.reload();
-                }
-            })
-            .catch(function() {});
-        }, 2000);
+            if (pollCount > maxPolls) { clearInterval(pollInterval); window.location.reload(); return; }
+            if (!chatAjaxUrl) { clearInterval(pollInterval); return; }
+            fetch(chatAjaxUrl, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    if (data.status !== statusAtual) { clearInterval(pollInterval); window.location.reload(); return; }
+                    if (typingStage && data.live_status) {
+                        typingStage.textContent = descreverEtapa(data.live_status);
+                    }
+                })
+                .catch(function() {});
+        }
+        var pollInterval = setInterval(pollStatus, 2000);
+        pollStatus();
     }
-
-    // File preview
-    var fileInput = document.getElementById('file-input');
-    var preview = document.getElementById('attachment-preview');
-    if (fileInput && preview) {
-        fileInput.addEventListener('change', function() {
-            preview.innerHTML = '';
-            if (this.files.length > 0) {
-                preview.classList.remove('hidden');
-                for (var i = 0; i < this.files.length; i++) {
-                    var chip = document.createElement('span');
-                    chip.className = 'inline-flex items-center gap-1 px-2 py-1 bg-surface-container-high rounded text-xs text-on-surface';
-                    chip.innerHTML = '<span class="material-symbols-outlined text-sm">description</span>' + this.files[i].name;
-                    preview.appendChild(chip);
-                }
-            } else {
-                preview.classList.add('hidden');
-            }
-        });
-    }
-})();
+});
 </script>
 {% endblock %}

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | RuntimeReact refatorado: GraphCache + BatchLiveStatus | sha256:d0e1f2a3
+# TRACE: 008-alta-coesao-baixo-acoplamento | RuntimeReact refatorado: cache + batch + nodes | sha256:a374d58b
 """RuntimeReact refatorado: usa nodes class-based, GraphCache e BatchLiveStatus.
 
 Mantém API pública idêntica para compatibilidade.
@@ -7,47 +7,109 @@ Mantém API pública idêntica para compatibilidade.
 from __future__ import annotations
 
 import logging
-import time
 import weakref
-from decimal import Decimal
-from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import Command
 
-from agente_runtime.grafo.checkpointer import configuracao_thread, obter_checkpointer
-from agente_runtime.grafo.modelo import construir_chat_model
+from agente_runtime.grafo.checkpointer import configuracao_thread
 from agente_runtime.grafo.graph_cache import GraphCache
 from agente_runtime.grafo.live_status import BatchLiveStatus
-from agente_runtime.grafo.nodes import (
-    AgenteNode,
-    GateNode,
-    FerramentaNode,
-    DecidirNode,
-    AposGateNode,
-)
+from agente_runtime.grafo.modelo import construir_chat_model
+from agente_runtime.grafo.politica_guardrails import carregar_politica_tenant
 from agente_runtime.grafo.react_loop_helpers import (
-    EstadoReact,
-    _extrair_raciocinio,
+    _adicionar_step,
+    _debitar,
     _extrair_prompt,
+    _extrair_raciocinio,
     _montar_system_message,
+    _para_mensagem,
     _persistir,
     _recuperar_rag_se_aplicavel,
     _registrar_io,
-    _serializar_estado,
-    _verificar_artifacto,
-    _registrar_io_por_id,
-    _registrar_execucao_aprovacao,
-    _adicionar_step,
-    _salvar_live_status,
-    _para_mensagem,
-    _debitar,
-    _estimar_custo,
     _requer_aprovacao,
+    _salvar_live_status,
+    _texto_conteudo,
+    logar_io,
 )
-from billing_byok.services.roteador import RoteadorLLM, RoteamentoError
+from agente_runtime.services.memoria_sessao import (
+    compactar_contexto,
+    estourou_limite_contexto,
+)
+from billing_byok.services.roteador import RoteadorLLM
 
 logger = logging.getLogger(__name__)
+
+
+def regras_configuradas(sessao) -> dict:
+    """Regras do template transportadas no estado do grafo (T148).
+
+    Lê a forma dict de ``gates_config`` (formato único: ``{"gates": [...]}``
+    com chaves próprias como ``requirement``/``verificacao``/``max_turns``;
+    a forma lista legada não tem regras declaradas) e devolve os
+    limites/regras que o grafo real passa a aplicar: ``max_turns`` efetivo,
+    orçamento da sessão, requirements e ``output_schema``.
+
+    Args:
+        sessao: ``AgentSession`` com ``agent_template`` carregado.
+
+    Returns:
+        Dict com ``max_turns``, ``budget_limit``, ``regras_requisitos``,
+        ``acao_requisito`` e ``output_schema``.
+    """
+    from agente_runtime.requisitos import extrair_requisitos
+
+    template = sessao.agent_template
+    cfg = template.gates_config if isinstance(template.gates_config, dict) else {}
+
+    # max_turns é agora o teto absoluto de segurança anti-runaway (não o
+    # orçamento por input). O controle por input é o limite_aviso_turnos
+    # (aviso não bloqueante), lido do campo da sessão ou do spec_json.
+    max_turns = int(sessao.max_turns or 600)
+    max_cfg = cfg.get("max_turns")
+    if isinstance(max_cfg, (int, float)) and int(max_cfg) >= 1:
+        max_turns = max(max_turns, int(max_cfg))
+
+    limite_aviso_turnos = sessao.limite_aviso_turnos
+    if limite_aviso_turnos is None:
+        limites_spec = (
+            (template.spec_json or {}).get("limites", {})
+            if isinstance(template.spec_json, dict)
+            else {}
+        )
+        candidato = limites_spec.get("limite_aviso_turnos")
+        if isinstance(candidato, (int, float)) and int(candidato) >= 1:
+            limite_aviso_turnos = int(candidato)
+
+    requisito = cfg.get("requirement")
+    acao = (
+        requisito.get("acao_se_violar", "avisar")
+        if isinstance(requisito, dict)
+        else "avisar"
+    )
+
+    # Limite de contexto para compactação automática (memória de curto prazo).
+    limite_contexto = cfg.get("limite_contexto_tokens")
+    if isinstance(limite_contexto, (int, float)) and int(limite_contexto) >= 1:
+        limite_contexto = int(limite_contexto)
+    else:
+        limite_contexto = 8000
+
+    return {
+        "max_turns": max_turns,
+        "budget_limit": float(sessao.budget_limit),
+        "regras_requisitos": extrair_requisitos(cfg),
+        "acao_requisito": str(acao),
+        "output_schema": template.output_schema
+        if isinstance(template.output_schema, dict)
+        else None,
+        "limite_contexto_tokens": limite_contexto,
+        "budget_por_input": int(sessao.max_turns or 15),
+        "max_turns_total": max_turns,
+        "limite_aviso_turnos": int(limite_aviso_turnos)
+        if limite_aviso_turnos is not None
+        else None,
+    }
 
 
 class RuntimeReact:
@@ -76,7 +138,11 @@ class RuntimeReact:
         return calcular_custo_llm(provider, model_name, usage)
 
     def _contexto(self, sessao):
-        departamento = sessao.employee.department if sessao.employee else sessao.agent_template.department
+        departamento = (
+            sessao.employee.department
+            if sessao.employee
+            else sessao.agent_template.department
+        )
         return {
             "session": sessao,
             "session_id": str(sessao.id),
@@ -88,66 +154,160 @@ class RuntimeReact:
 
     def _estado_inicial(self, sessao, mensagem_inicial, live_status=None):
         estado = dict(sessao.state_data or {})
-        mensagens = list(estado.pop("messages", [])) if isinstance(estado.get("messages"), list) else []
+        mensagens = (
+            list(estado.pop("messages", []))
+            if isinstance(estado.get("messages"), list)
+            else []
+        )
+
+        # ── Compactação de contexto (memória de curto prazo) ──────────────
+        # Quando o contexto acumulado excede o limite de tokens, as mensagens
+        # antigas são resumidas e as últimas N são mantidas intactas. Isso
+        # permite tarefas longas sem esgotar a janela de contexto do LLM.
+        limite_tokens = int(
+            regras_configuradas(sessao).get("limite_contexto_tokens", 8000)
+        )
+        if estourou_limite_contexto(mensagens, limite_tokens):
+            mensagens = compactar_contexto(
+                mensagens, manter_ultimas=5, limite_tokens=limite_tokens
+            )
+            # Persiste o resumo para reuso em turnos subsequentes.
+            from agente_runtime.services.memoria_sessao import MemoriaSessao
+
+            memoria = MemoriaSessao(str(sessao.id))
+            memoria.adicionar_resumo(
+                "Contexto compactado automaticamente devido a limite de tokens."
+            )
+
         objetos = [_para_mensagem(m) for m in mensagens if isinstance(m, dict)]
 
-        live = live_status if live_status is not None else {"phase": "idle", "steps": []}
+        live = (
+            live_status if live_status is not None else {"phase": "idle", "steps": []}
+        )
 
-        if sessao.current_turn == 0:
-            system_msg = self._montar_system_message(sessao)
-            rag_ctx, rag_info = self._recuperar_rag_se_aplicavel(sessao, mensagem_inicial)
+        # Item 13: persona e RAG em TODO turno (antes só no turno 0 — a partir
+        # da 2ª mensagem o agente perdia persona e documentos). O id fixo faz o
+        # reducer add_messages substituir o system prompt anterior (item 12).
+        system_msg = self._montar_system_message(sessao, mensagem_inicial, live=live)
+        rag_ctx, rag_info = self._recuperar_rag_se_aplicavel(sessao, mensagem_inicial)
 
-            if rag_info:
-                from agente_runtime.grafo.react_loop import _adicionar_step, _salvar_live_status
-                _adicionar_step(
-                    live, "rag",
-                    f"Recuperou contexto RAG ({rag_info['chars']} chars)",
-                    phase="rag",
-                    duration_ms=rag_info["duration_ms"],
-                    chars=rag_info["chars"],
-                    result="ok" if rag_info["chars"] > 0 else "vazio",
+        if rag_info:
+            estado_rag = rag_info.get("estado", "ok")
+            if estado_rag == "desligado":
+                mensagem_rag = "RAG desligado (habilitar com RAG_HABILITADO=True)"
+            elif estado_rag == "indisponivel":
+                mensagem_rag = "RAG indisponivel: " + rag_info.get(
+                    "erro", "erro desconhecido"
                 )
-                _salvar_live_status(str(sessao.id), live)
-
-            if rag_ctx:
-                system_msg = (system_msg or "") + "\n\n" + rag_ctx
-            if system_msg:
-                objetos.insert(0, SystemMessage(content=system_msg))
-
-            from agente_runtime.grafo.react_loop import _adicionar_step, _salvar_live_status
+            elif rag_info["chars"] > 0:
+                mensagem_rag = f"Recuperou contexto RAG ({rag_info['chars']} chars)"
+            else:
+                mensagem_rag = "RAG sem contexto relevante"
+            if estado_rag in ("desligado", "indisponivel"):
+                resultado_rag = estado_rag
+            else:
+                resultado_rag = "ok" if rag_info["chars"] > 0 else "vazio"
             _adicionar_step(
-                live, "prompt_assembly",
-                "System prompt montado",
-                phase="prompt_assembly",
-                total_chars=len(system_msg) if system_msg else 0,
-                has_rag=bool(rag_ctx),
+                live,
+                "rag",
+                mensagem_rag,
+                phase="rag",
+                duration_ms=rag_info["duration_ms"],
+                chars=rag_info["chars"],
+                result=resultado_rag,
             )
             _salvar_live_status(str(sessao.id), live)
+
+        if rag_ctx:
+            system_msg = (system_msg or "") + "\n\n" + rag_ctx
+        if system_msg:
+            objetos.insert(0, SystemMessage(id="system-prompt", content=system_msg))
+
+        _adicionar_step(
+            live,
+            "prompt_assembly",
+            "System prompt montado",
+            phase="prompt_assembly",
+            total_chars=len(system_msg) if system_msg else 0,
+            has_rag=bool(rag_ctx),
+        )
+        _salvar_live_status(str(sessao.id), live)
 
         estado["live_status"] = live
 
         objetos.append(HumanMessage(content=mensagem_inicial))
-        departamento = sessao.employee.department if sessao.employee else sessao.agent_template.department
+        departamento = (
+            sessao.employee.department
+            if sessao.employee
+            else sessao.agent_template.department
+        )
+        # T148: limites e regras do template aplicados no grafo real
+        regras = regras_configuradas(sessao)
+
+        # ── ReAct + Reflexão: configuração de auto-avaliação ──────────
+        spec_json = sessao.agent_template.spec_json or {}
+        if isinstance(spec_json, dict):
+            limites_spec = spec_json.get("limites", {})
+            if isinstance(limites_spec, dict):
+                modo_reflexivo = bool(limites_spec.get("modo_reflexivo", False))
+                max_ciclos_reflexao = int(limites_spec.get("max_ciclos_reflexao", 2))
+            else:
+                modo_reflexivo = False
+                max_ciclos_reflexao = 2
+        else:
+            modo_reflexivo = False
+            max_ciclos_reflexao = 2
+
+        # ── Política de IA: injetada no state_data para guardrails em tempo real ──
+        politica_ia = carregar_politica_tenant(str(departamento.tenant_id))
+        estado["politica_ia"] = politica_ia
+
         estado.update(
             {
                 "session_id": str(sessao.id),
                 "tenant_id": str(departamento.tenant_id),
                 "department_id": str(departamento.id),
                 "employee_id": str(sessao.employee_id) if sessao.employee_id else "",
+                "agent_template_id": (
+                    str(sessao.agent_template_id) if sessao.agent_template_id else None
+                ),
                 "messages": objetos,
                 "current_turn": sessao.current_turn,
-                "max_turns": sessao.max_turns,
+                "max_turns": regras["max_turns"],
+                "budget_por_input": regras.get("budget_por_input", 15),
+                "max_turns_total": regras.get("max_turns_total", regras["max_turns"]),
+                "budget_limit": regras["budget_limit"],
                 "accumulated_cost": float(sessao.accumulated_cost),
                 "status": "RUNNING",
                 "pending_approval": False,
                 "aprovacao": None,
-                "live_status": estado.get("live_status", {"phase": "idle", "steps": []}),
+                "terminal_motivo": None,
+                "regras_requisitos": regras["regras_requisitos"],
+                "acao_requisito": regras["acao_requisito"],
+                "output_schema": regras["output_schema"],
+                "live_status": estado.get(
+                    "live_status", {"phase": "idle", "steps": []}
+                ),
+                # Reflexão
+                "modo_reflexivo": modo_reflexivo,
+                "max_ciclos_reflexao": max_ciclos_reflexao,
+                "ciclo_reflexao_atual": 0,
+                # Aprovação automática: preserva do state_data (sessão de sistema) ou False.
+                "aprovacao_automatica": bool(estado.get("aprovacao_automatica", False)),
+                # Mapa de anonimização PII: inicia vazio.
+                "mapa_anonimizacao": estado.get("mapa_anonimizacao", {}),
+                # ── Turnos por input (contagem do input atual, reiniciada a cada mensagem) ──
+                "turno_inicio_input": sessao.current_turn,
+                "aviso_turnos_input_enviado": False,
+                "limite_aviso_turnos": regras.get("limite_aviso_turnos"),
             }
         )
         return estado
 
-    def _montar_system_message(self, sessao):
-        return _montar_system_message(sessao)
+    def _montar_system_message(
+        self, sessao, consulta: str = "", live: dict | None = None
+    ):
+        return _montar_system_message(sessao, consulta=consulta, live=live)
 
     def _recuperar_rag_se_aplicavel(self, sessao, consulta: str):
         return _recuperar_rag_se_aplicavel(sessao, consulta)
@@ -163,11 +323,13 @@ class RuntimeReact:
         live_status_fresh = BatchLiveStatus(str(sessao.id))
 
         # Carrega estado anterior mas com live_status limpo
-        estado = self._estado_inicial(sessao, mensagem_inicial, live_status=live_status_fresh.get_live_status())
+        estado = self._estado_inicial(
+            sessao, mensagem_inicial, live_status=live_status_fresh.get_live_status()
+        )
 
         _registrar_io(sessao, estado["current_turn"], "input", mensagem_inicial)
 
-        logger.info("[S:%s] INPUT | %s", str(sessao.id)[:8], mensagem_inicial[:200])
+        logar_io(logger, sessao, "input", mensagem_inicial)
 
         # Live status: input step
         live_status_fresh.add_step("input", mensagem_inicial[:200], phase="input")
@@ -180,8 +342,11 @@ class RuntimeReact:
             result="aprovado",
         )
 
-        # Obtém grafo do cache (compila 1x por fingerprint de tools + model_builder)
-        grafo = GraphCache.get_or_build(tools, weakref.ref(self), self.model_builder)
+        # Obtém grafo do cache (compila 1x por fingerprint de tools + model_builder + blueprint)
+        blueprint = sessao.agent_template.blueprint or "react_loop"
+        grafo = GraphCache.get_or_build(
+            tools, weakref.ref(self), self.model_builder, blueprint=blueprint
+        )
         config = configuracao_thread(str(sessao.id))
         resultado = grafo.invoke(estado, config=config)
 
@@ -209,25 +374,92 @@ class RuntimeReact:
         """Retoma uma sessão congelada em aprovação com a decisão humana."""
         from agente_runtime.ferramentas import montar_tools
 
-        if decisao.get("execution_request_id"):
-            from multi_tenant.services import ExecutionBroker
+        # T121: se o pedido já foi decidido no Inbox, não re-aprova (só resume).
+        # execution_request_id só é reprocessado quando ainda pendente (fluxo gate).
+        er_id = decisao.get("execution_request_id")
+        if er_id:
+            from multi_tenant.models import ExecutionRequest
 
-            request = ExecutionBroker().approve_request(
-                execution_request_id=str(decisao["execution_request_id"]),
-                approver=sessao.employee.user if sessao.employee else sessao.agent_template.employee.user if sessao.agent_template.employee else None,
-                approved=bool(decisao.get("aprovado")),
-                reason=str(decisao.get("motivo") or "Aprovação humana registrada."),
-            )
-            decisao = {**decisao, "status": request.get("status"), "reason": request.get("reason")}
+            pedido = ExecutionRequest.objects.filter(pk=er_id).first()
+            ja_decidido = pedido is not None and pedido.status in {
+                "approved",
+                "denied",
+                "completed",
+                "failed",
+            }
+            if not ja_decidido:
+                from multi_tenant.services import ExecutionBroker
+
+                request = ExecutionBroker().approve_request(
+                    execution_request_id=str(er_id),
+                    approver=sessao.employee.user
+                    if sessao.employee
+                    else sessao.agent_template.employee.user
+                    if sessao.agent_template.employee
+                    else None,
+                    approved=bool(decisao.get("aprovado")),
+                    reason=str(decisao.get("motivo") or "Aprovação humana registrada."),
+                )
+                # T122: broker forbidden/denied vence o clique humano
+                status_broker = str(request.get("status") or "").lower()
+                if status_broker in {"denied", "forbidden", "not_found"}:
+                    decisao = {
+                        **decisao,
+                        "aprovado": False,
+                        "executar": False,
+                        "status": request.get("status"),
+                        "reason": request.get("reason"),
+                    }
+                else:
+                    decisao = {
+                        **decisao,
+                        "status": request.get("status"),
+                        "reason": request.get("reason"),
+                        "executar": bool(decisao.get("aprovado")),
+                    }
+            else:
+                # Pedido já decidido no Inbox: status do banco prevalece
+                assert pedido is not None
+                if pedido.status in {"denied"}:
+                    decisao = {
+                        **decisao,
+                        "aprovado": False,
+                        "executar": False,
+                        "status": "denied",
+                        "reason": str(decisao.get("motivo") or "Pedido negado."),
+                    }
+                elif pedido.status == "approved":
+                    decisao = {
+                        **decisao,
+                        "status": "approved",
+                        "executar": bool(decisao.get("aprovado", True)),
+                    }
+
+        # T124: payload editado no Inbox substitui o proposto original
+        if decisao.get("edited_payload") and isinstance(
+            decisao.get("edited_payload"), dict
+        ):
+            decisao = {
+                **decisao,
+                "payload": decisao["edited_payload"],
+                "args": decisao["edited_payload"].get(
+                    "args", decisao["edited_payload"]
+                ),
+            }
 
         contexto = self._contexto(sessao)
         tools = montar_tools(sessao.agent_template, contexto)
-        grafo = GraphCache.get_or_build(tools, weakref.ref(self), self.model_builder)
+        blueprint = sessao.agent_template.blueprint or "react_loop"
+        grafo = GraphCache.get_or_build(
+            tools, weakref.ref(self), self.model_builder, blueprint=blueprint
+        )
         config = configuracao_thread(str(sessao.id))
 
         # Live status para retomada
         live_status_fresh = BatchLiveStatus(str(sessao.id))
-        live_status_fresh.add_step("resume", "Retomada após aprovação humana", phase="resume")
+        live_status_fresh.add_step(
+            "resume", "Retomada após aprovação humana", phase="resume"
+        )
 
         resultado = grafo.invoke(Command(resume=decisao), config=config)
 
@@ -240,7 +472,35 @@ class RuntimeReact:
 
     # --- auditoria ---
 
-    def _registrar_uso(self, estado, resposta, duracao_ms):
+    def registrar_chamada_llm(
+        self,
+        *,
+        estado,
+        resposta,
+        duracao_ms,
+        provider,
+        modelo,
+        custo,
+        usage,
+    ):
+        """Persiste traço, IO e custo da chamada LLM real (T146).
+
+        Fonte da verdade: ``provider``/``modelo`` vêm do próprio nó com o
+        ``response_metadata`` da resposta (cobre o modelo do agente — T145)
+        em vez da resolução de tenant. Alimenta ``CustoRecurso`` e
+        ``AgentTraceEvent`` (fontes do dashboard) e debita o custo na
+        sessão. Best-effort: falha de auditoria nunca derruba a sessão
+        (padrão T133).
+
+        Args:
+            estado: estado do grafo (session_id, tenant_id, current_turn...).
+            resposta: ``AIMessage`` retornada pelo modelo.
+            duracao_ms: duração da chamada em milissegundos.
+            provider: provedor real da chamada.
+            modelo: nome real do modelo da chamada.
+            custo: custo em dólares calculado pelo pricing.
+            usage: contadores ``prompt_tokens``/``completion_tokens``.
+        """
         from agente_runtime.auditoria.registro import registrar_uso_llm
         from agente_runtime.models import AgentSession
 
@@ -249,23 +509,23 @@ class RuntimeReact:
         except AgentSession.DoesNotExist:
             return
 
-        uso = getattr(resposta, "usage_metadata", None) or {}
-        provider, config = self.roteador.resolver_provedor(estado["tenant_id"])
-        modelo = RoteadorLLM._extract_model_name(config) if config else (provider or "desconhecido")
-
-        raciocinio = _extrair_raciocinio(resposta)
-        prompt_texto = _extrair_prompt(estado)
-        resposta_texto = getattr(resposta, "content", "")
-        if isinstance(resposta_texto, list):
-            resposta_texto = " ".join(
-                str(b.get("text", "")) if isinstance(b, dict) else str(b)
-                for b in resposta_texto
-            )
+        prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+        completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+        raciocinio = None
+        prompt_texto = ""
+        resposta_texto = ""
 
         try:
+            # Dinheiro primeiro: débito sobrevive a falha de traço.
+            _debitar(sessao, custo)
+
+            raciocinio = _extrair_raciocinio(resposta)
+            prompt_texto = _extrair_prompt(estado)
+            resposta_texto = _texto_conteudo(getattr(resposta, "content", ""))
+
             texto_intermediario = raciocinio or (
                 f"Modelo {modelo} respondeu no turno {estado['current_turn']}: "
-                f"{resposta_texto[:200]}"
+                f"{str(resposta_texto)[:200]}"
             )
             _registrar_io(
                 sessao,
@@ -275,34 +535,36 @@ class RuntimeReact:
                 metadata={
                     "modelo": modelo,
                     "provedor": provider,
-                    "tokens_input": uso.get("input_tokens", 0),
-                    "tokens_output": uso.get("output_tokens", 0),
+                    "tokens_input": prompt_tokens,
+                    "tokens_output": completion_tokens,
                     "duracao_ms": duracao_ms,
                     "tem_raciocinio": bool(raciocinio),
                 },
             )
-        except Exception:  # noqa: BLE001
-            logger.debug("Falha ao registrar SessionIO intermediate", exc_info=True)
 
-        registrar_uso_llm(
-            session=sessao,
-            turn=estado["current_turn"],
-            no="agente",
-            tenant_id=estado["tenant_id"],
-            department_id=estado.get("department_id"),
-            provider=provider or "desconhecido",
-            modelo=modelo or provider or "desconhecido",
-            prompt_tokens=uso.get("input_tokens", 0),
-            completion_tokens=uso.get("output_tokens", 0),
-            custo=self._custo(uso, provider, modelo),
-            detalhe={
-                "duracao_ms": duracao_ms,
-                "prompt": prompt_texto,
-                "resposta": resposta_texto,
-                "raciocinio": raciocinio,
-            },
-        )
-        _debitar(sessao, self._custo(uso, provider, modelo))
+            registrar_uso_llm(
+                session=sessao,
+                turn=estado["current_turn"],
+                no="agente",
+                tenant_id=estado["tenant_id"],
+                department_id=estado.get("department_id"),
+                provider=provider,
+                modelo=modelo,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                custo=custo,
+                detalhe={
+                    "duracao_ms": duracao_ms,
+                    "prompt": prompt_texto,
+                    "resposta": resposta_texto,
+                    "raciocinio": raciocinio,
+                },
+            )
+        except Exception:
+            logger.exception(
+                "[S:%s] Falha ao persistir chamada LLM (auditoria best-effort)",
+                str(estado.get("session_id", ""))[:8],
+            )
 
     def _registrar_execucao_aprovacao(self, estado, exigidas):
         from multi_tenant.models import MachineInstance, PolicyRule, ResourceScope
@@ -313,18 +575,21 @@ class RuntimeReact:
         user = None
         if estado.get("department_id"):
             from multi_tenant.models import Department
+
             try:
                 departamento = Department.objects.get(pk=estado["department_id"])
             except Department.DoesNotExist:
                 departamento = None
         if estado.get("tenant_id"):
             from multi_tenant.models import Tenant
+
             try:
                 tenant = Tenant.objects.get(pk=estado["tenant_id"])
             except Tenant.DoesNotExist:
                 tenant = None
         if estado.get("employee_id"):
             from multi_tenant.models import Employee
+
             try:
                 employee = Employee.objects.get(pk=estado["employee_id"])
                 user = employee.user
@@ -341,13 +606,46 @@ class RuntimeReact:
             defaults={"name": f"Runtime {user.username}"},
         )
 
-        from ferramentas.toolbus import obter_ferramenta
-
         registros = []
         for chamada in exigidas:
             nome = chamada.get("name", "")
             args = chamada.get("args", {}) or {}
-            tool_spec = obter_ferramenta(nome)
+
+            # T132 no resume: o gate é re-executado com a decisão humana, mas o
+            # pedido do ciclo interrompido NÃO pode ser duplicado — um pedido
+            # novo ficaria `pending_policy` e o gate bloquearia a execução que o
+            # humano acabou de aprovar. Reaproveita o pedido pendente da sessão.
+            pendente = None
+            if estado.get("session_id"):
+                from multi_tenant.models import ExecutionRequest
+
+                pendente = (
+                    ExecutionRequest.objects.filter(
+                        session_id=estado["session_id"],
+                        action=nome,
+                        # `approved` entra porque o `retomar` registra a decisão
+                        # no broker ANTES de re-invocar o grafo: o pedido do ciclo
+                        # já está decidido e deve ser reaproveitado, não duplicado.
+                        status__in=["pending_policy", "pending_human", "approved"],
+                    )
+                    .order_by("-created_at")
+                    .first()
+                )
+            if pendente is not None:
+                registros.append(
+                    {
+                        "tool": nome,
+                        "status": pendente.status,
+                        "request_id": str(pendente.id),
+                        "reason": str(getattr(pendente, "decision_reason", "") or ""),
+                        "reaproveitado": True,
+                    }
+                )
+                continue
+
+            # T131: gate unico (registry + REST/plugins); obter_ferramenta()
+            # quebraria com FerramentaNaoEncontrada para fontes dinâmicas.
+            requer = _requer_aprovacao(nome, estado)
             scope, _ = ResourceScope.objects.get_or_create(
                 tenant=tenant,
                 resource_id=f"tool:{nome}:{tenant.id}",
@@ -368,11 +666,11 @@ class RuntimeReact:
                 machine=machine,
                 action=nome,
                 defaults={
-                    "decision": "require_approval" if tool_spec.requer_aprovacao else "allow",
-                    "risk_level": "high" if tool_spec.requer_aprovacao else "low",
+                    "decision": "require_approval" if requer else "allow",
+                    "risk_level": "high" if requer else "low",
                     "reason": (
                         "Ação mutável que exige aprovação humana."
-                        if tool_spec.requer_aprovacao
+                        if requer
                         else "Ação permitida dentro do escopo local do departamento."
                     ),
                 },
@@ -384,7 +682,19 @@ class RuntimeReact:
                 machine=machine,
                 action=nome,
                 resource_scope=scope,
-                payload={"tool": nome, "args": args, "session_id": estado.get("session_id")},
+                payload={
+                    "tool": nome,
+                    "args": args,
+                    "session_id": estado.get("session_id"),
+                },
+                session=estado.get("session_id"),
             )
-            registros.append({"tool": nome, "status": resposta.get("status"), "request_id": resposta.get("request_id"), "reason": resposta.get("reason")})
+            registros.append(
+                {
+                    "tool": nome,
+                    "status": resposta.get("status"),
+                    "request_id": resposta.get("request_id"),
+                    "reason": resposta.get("reason"),
+                }
+            )
         return registros
