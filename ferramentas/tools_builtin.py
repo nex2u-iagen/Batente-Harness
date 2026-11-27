@@ -1,3 +1,4 @@
+# TRACE: 008-alta-coesao-baixo-acoplamento | 7 tools built-in (file, web, sql, viz, supervisão) | sha256:ff84fca6
 """Ferramentas built-in do ToolBus.
 
 Cada função recebe os argumentos validados pelo schema Pydantic mais o
@@ -9,8 +10,6 @@ ferramenta no registro global do ToolBus.
 from __future__ import annotations
 
 import logging
-import uuid
-from pathlib import Path
 
 import httpx
 from pydantic import BaseModel, Field
@@ -22,12 +21,6 @@ logger = logging.getLogger(__name__)
 _PREVIEW_LIMITE = 3000
 
 
-def _sandbox_raiz() -> Path:
-    from django.conf import settings
-
-    return Path(settings.BASE_DIR) / "data" / "sandbox"
-
-
 # ---------------------------------------------------------------------------
 # file_skill_office — escrita de arquivos na sandbox (leitura/escrita segura)
 # ---------------------------------------------------------------------------
@@ -35,7 +28,9 @@ def _sandbox_raiz() -> Path:
 
 class FileSkillOfficeSchema(BaseModel):
     acao: str = Field(description="'criar' ou 'editar' o arquivo")
-    caminho: str = Field(description="Caminho relativo dentro da sandbox (ex.: relatorios/vendas.txt)")
+    caminho: str = Field(
+        description="Caminho relativo dentro da sandbox (ex.: relatorios/vendas.txt)"
+    )
     conteudo: str = Field(default="", description="Conteúdo do arquivo")
 
 
@@ -46,16 +41,39 @@ class FileSkillOfficeSchema(BaseModel):
     categoria="builtin",
     requer_aprovacao=False,
 )
-def file_skill_office(acao: str, caminho: str, conteudo: str = "", ctx: dict | None = None):
-    raiz = _sandbox_raiz() / str(ctx.get("tenant_id", "anon"))
-    alvo = (raiz / caminho).resolve()
-    if not str(alvo).startswith(str(raiz.resolve())):
-        return {"erro": "Caminho fora da sandbox permitida."}
-    alvo.parent.mkdir(parents=True, exist_ok=True)
+def file_skill_office(
+    acao: str, caminho: str, conteudo: str = "", ctx: dict | None = None
+):
+    from ferramentas.caminhos import CaminhoBloqueado, raiz_sandbox, resolver_caminho
+
+    contexto = ctx or {}
+    raiz = raiz_sandbox(
+        contexto.get("tenant_id"), contexto.get("department_id")
+    ).resolve()
+    try:
+        alvo = resolver_caminho(caminho, contexto)
+    except CaminhoBloqueado as exc:
+        return {"erro": str(exc)}
     if acao == "criar" and alvo.exists():
         return {"erro": "Arquivo já existe; use acao='editar'."}
     alvo.write_text(conteudo or "", encoding="utf-8")
-    return {"acao": acao, "caminho": str(alvo.relative_to(raiz)), "bytes": len(conteudo or "")}
+    resultado = {
+        "acao": acao,
+        "caminho": str(alvo.relative_to(raiz)),
+        "bytes": len(conteudo or ""),
+    }
+    try:
+        from ferramentas.caminhos import _registrar_artefatos_sessao
+
+        _registrar_artefatos_sessao(
+            caminhos_resolvidos=[str(alvo)],
+            ctx=contexto,
+            tool_nome="file_skill_office",
+            resultado=resultado,
+        )
+    except Exception:
+        logger.exception("[file_skill_office] falha ao registrar artefato de sessão")
+    return resultado
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +82,9 @@ def file_skill_office(acao: str, caminho: str, conteudo: str = "", ctx: dict | N
 
 
 class WebSkillSchema(BaseModel):
-    url: str = Field(description="URL pública a consultar (domínio na allowlist de egress)")
+    url: str = Field(
+        description="URL pública a consultar (domínio na allowlist de egress)"
+    )
 
 
 @registrar_tool(
@@ -75,18 +95,23 @@ class WebSkillSchema(BaseModel):
     requer_aprovacao=False,
 )
 def web_skill(url: str, ctx: dict | None = None):
-    from permissoes.filtro_saida import FiltroDeSaida, SaidaBloqueada
+    from permissoes.filtro_saida import SaidaBloqueada, requisicao_egress
 
+    session_id = (ctx or {}).get("session_id") or None
     try:
-        FiltroDeSaida().validar(url, session_id=str(ctx.get("session_id", "")))
+        resp = requisicao_egress(
+            "GET",
+            url,
+            exigir_dominio=True,
+            session_id=str(session_id) if session_id else None,
+            timeout=15,
+        )
+        resp.raise_for_status()
     except SaidaBloqueada as exc:
         return {"erro": str(exc)}
-    try:
-        resp = httpx.get(url, timeout=15, follow_redirects=True)
-        resp.raise_for_status()
     except httpx.HTTPError as exc:
         return {"erro": f"Falha ao consultar {url}: {exc}"}
-    texto = resp.text[: _PREVIEW_LIMITE]
+    texto = resp.text[:_PREVIEW_LIMITE]
     return {"url": url, "status": resp.status_code, "preview": texto}
 
 
@@ -96,25 +121,50 @@ def web_skill(url: str, ctx: dict | None = None):
 
 
 class CommSkillSchema(BaseModel):
-    destinatarios: list = Field(description="Lista de destinatários (e-mails ou cargos)")
+    destinatarios: list = Field(
+        description="Lista de destinatários (e-mails ou cargos)"
+    )
     assunto: str = Field(description="Assunto do comunicado")
     corpo: str = Field(description="Corpo do comunicado")
 
 
 @registrar_tool(
     nome="comm_skill",
-    descricao="Envia comunicados e mensagens internos; ação mutável que exige aprovação humana.",
+    descricao=(
+        "STUB declarado (T138): prepara o rascunho de um comunicado para "
+        "aprovação humana. NÃO envia — a plataforma ainda não possui canal "
+        "de comunicação (e-mail/Slack/etc.)."
+    ),
     esquema=CommSkillSchema,
     categoria="builtin",
     requer_aprovacao=True,
 )
 def comm_skill(destinatarios: list, assunto: str, corpo: str, ctx: dict | None = None):
+    """Rascunho de comunicado — stub declarado (T138).
+
+    Não existe canal de envio na plataforma: a tool apenas devolve o
+    preview do comunicado e sinaliza explicitamente que nada foi enviado.
+    O fluxo de aprovação (ação mutável) segue intacto.
+
+    Args:
+        destinatarios: Lista de destinatários (e-mails ou cargos).
+        assunto: Assunto do comunicado.
+        corpo: Corpo do comunicado.
+        ctx: Contexto de execução da sessão (não utilizado pelo stub).
+
+    Returns:
+        Dict com o preview do comunicado, `enviado: False` e aviso do stub.
+    """
     return {
         "destinatarios": destinatarios,
         "assunto": assunto,
         "corpo_preview": corpo[:500],
-        "status": "preparado_para_envio",
+        "status": "stub_nao_implementado",
+        "enviado": False,
         "requer_aprovacao": True,
+        "aviso": (
+            "comm_skill é um stub: nada foi enviado (canal de comunicação não implementado)."
+        ),
     }
 
 
@@ -124,8 +174,12 @@ def comm_skill(destinatarios: list, assunto: str, corpo: str, ctx: dict | None =
 
 
 class AnaliseSqlSchema(BaseModel):
-    consulta: str = Field(description="SQL de leitura (SELECT/WITH/EXPLAIN/SHOW/DESCRIBE)")
-    limite: int = Field(default=100, ge=1, le=500, description="Máximo de linhas retornadas")
+    consulta: str = Field(
+        description="SQL de leitura (SELECT/WITH/EXPLAIN/SHOW/DESCRIBE)"
+    )
+    limite: int = Field(
+        default=100, ge=1, le=500, description="Máximo de linhas retornadas"
+    )
 
 
 @registrar_tool(
@@ -136,12 +190,17 @@ class AnaliseSqlSchema(BaseModel):
     requer_aprovacao=False,
 )
 def analise_sql(consulta: str, limite: int = 100, ctx: dict | None = None):
-    from ferramentas.duckdb_engine import SqlSomenteLeitura, executar_sql, listar_tabelas
+    from ferramentas.duckdb_engine import (
+        SqlSomenteLeitura,
+        executar_sql,
+        listar_tabelas,
+    )
 
+    tenant_id = str((ctx or {}).get("tenant_id") or "default")
     if consulta.strip().upper().startswith("SHOW TABLES"):
-        return {"tabelas": listar_tabelas()}
+        return {"tabelas": listar_tabelas(tenant_id=tenant_id)}
     try:
-        return executar_sql(consulta, limite=limite)
+        return executar_sql(consulta, limite=limite, tenant_id=tenant_id)
     except SqlSomenteLeitura as exc:
         return {"erro": str(exc)}
 
@@ -152,10 +211,14 @@ def analise_sql(consulta: str, limite: int = 100, ctx: dict | None = None):
 
 
 class GerarVisualizacaoSchema(BaseModel):
-    dados: list[dict] = Field(description="Linhas de dados (ex.: [{'mes': 'jan', 'total': 10}])")
+    dados: list[dict] = Field(
+        description="Linhas de dados (ex.: [{'mes': 'jan', 'total': 10}])"
+    )
     tipo: str = Field(default="barra", pattern="^(barra|linha|pizza)$")
     titulo: str = Field(default="", description="Título do gráfico")
-    coluna_rotulo: str = Field(default="", description="Nome da coluna usada como rótulo")
+    coluna_rotulo: str = Field(
+        default="", description="Nome da coluna usada como rótulo"
+    )
     coluna_valor: str = Field(default="", description="Nome da coluna usada como valor")
 
 
@@ -176,7 +239,11 @@ def gerar_visualizacao(
 ):
     from ferramentas.visualizacao import gerar_html, normalizar_dados
 
-    norm = dados if dados and "_rotulo" in dados[0] else normalizar_dados(dados, coluna_rotulo or None, coluna_valor)
+    norm = (
+        dados
+        if dados and "_rotulo" in dados[0]
+        else normalizar_dados(dados, coluna_rotulo or None, coluna_valor)
+    )
     if not norm:
         return {"erro": "Sem dados suficientes para gerar o gráfico."}
     return {
@@ -191,9 +258,7 @@ def gerar_visualizacao(
 
 
 class SupervisaoSchema(BaseModel):
-    metrica: str = Field(
-        description="Métrica: sessoes, custos, aprovacoes ou agentes"
-    )
+    metrica: str = Field(description="Métrica: sessoes, custos, aprovacoes ou agentes")
 
 
 @registrar_tool(
@@ -206,7 +271,9 @@ class SupervisaoSchema(BaseModel):
 def supervisao_departamento(metrica: str, ctx: dict | None = None):
     department_id = ctx.get("department_id")
     if not department_id:
-        return {"erro": "Contexto sem departamento; métricas de supervisão indisponíveis."}
+        return {
+            "erro": "Contexto sem departamento; métricas de supervisão indisponíveis."
+        }
     from ferramentas.supervisao import consultar
 
     return consultar(department_id=department_id, metrica=metrica.lower())
@@ -214,8 +281,8 @@ def supervisao_departamento(metrica: str, ctx: dict | None = None):
 
 def _preview_builtin() -> None:
     """Gatilho de importação para garantir registro das ferramentas."""
-    return None
+    return
 
 
 # Auto-registra ferramentas determinísticas
-import ferramentas.tools_deterministicas  # noqa: F401, E402
+import ferramentas.tools_deterministicas  # noqa: F401

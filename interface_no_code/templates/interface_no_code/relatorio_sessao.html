@@ -1,54 +1,151 @@
 {% extends "base.html" %}
 {% block titulo %}Relatório da Sessão{% endblock %}
+{% block header_titulo %}Relatório da sessão{% endblock %}
 {% block conteudo %}
-<h1>Relatório da Sessão</h1>
-
-<div class="card">
-    <p><strong>Agente:</strong> {{ sessao.agent_template.name }}</p>
-    <p><strong>Status:</strong> <span class="status status-{{ sessao.status }}">{{ sessao.get_status_display }}</span></p>
-    <p><strong>Turnos:</strong> {{ sessao.current_turn }}/{{ sessao.max_turns }}</p>
-    <p><strong>Custo acumulado:</strong> R$ {{ sessao.accumulated_cost }}</p>
-    <p><strong>Iniciada:</strong> {{ sessao.created_at|date:"d/m/Y H:i" }}</p>
-    {% if sessao.finished_at %}<p><strong>Concluída:</strong> {{ sessao.finished_at|date:"d/m/Y H:i" }}</p>{% endif %}
-</div>
-
-<div class="card">
-    <h2>Trilha de rastreio</h2>
-    <div class="tabela-wrapper">
-    <table class="tabela">
-        <tr><th>Turno</th><th>Tipo</th><th>Nó</th><th>Detalhe</th><th>Custo</th></tr>
-        {% for evento in trace %}
-        <tr>
-            <td>{{ evento.turn }}</td>
-            <td>{{ evento.get_tipo_display }}</td>
-            <td>{{ evento.no }}</td>
-            <td class="payload">{{ evento.detalhe }}</td>
-            <td>{{ evento.custo }}</td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="5">Sem eventos registrados.</td></tr>
-        {% endfor %}
-    </table>
+<div class="max-w-6xl mx-auto space-y-5">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="font-head text-2xl font-bold text-ink m-0">Relatório da sessão</h2>
+      <p class="text-sm text-muted mt-1">Rastreio de execução, custos e passos do colaborador.</p>
     </div>
-</div>
+    <a href="{% url 'interface_no_code:chat_agente_sessao' sessao.id %}" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-line bg-surface text-sm font-semibold text-ink hover:bg-surface-muted transition">
+      <span class="ms sm" aria-hidden="true">arrow_back</span> Voltar ao chat
+    </a>
+  </div>
 
-<div class="card">
-    <h2>Passos</h2>
-    <div class="tabela-wrapper">
-    <table class="tabela">
-        <tr><th>Turno</th><th>Ação</th><th>Ferramenta</th><th>Status</th><th>Custo</th></tr>
-        {% for passo in steps %}
-        <tr>
-            <td>{{ passo.turn }}</td>
-            <td>{{ passo.action }}</td>
-            <td>{{ passo.tool }}</td>
-            <td>{{ passo.status }}</td>
-            <td>{{ passo.cost }}</td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="5">Sem passos registrados.</td></tr>
-        {% endfor %}
-    </table>
+  <section class="bg-surface border border-line rounded-2xl p-5 shadow-sm">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 text-sm">
+      <div><div class="text-xs text-muted uppercase tracking-wide font-semibold">Agente</div><div class="font-semibold text-ink mt-0.5">{{ sessao.agent_template.name }}</div></div>
+      <div>
+        <div class="text-xs text-muted uppercase tracking-wide font-semibold">Status</div>
+        <div class="mt-0.5">
+          <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold
+            {% if sessao.status == 'COMPLETED' %}bg-success-soft text-success border border-success/20
+            {% elif sessao.status == 'FAILED' %}bg-danger-soft text-danger border border-danger/20
+            {% elif sessao.status == 'RUNNING' %}bg-warning-soft text-warning border border-warning/20
+            {% else %}bg-surface-muted text-muted border border-line{% endif %}">
+            {{ sessao.get_status_display }}
+          </span>
+        </div>
+      </div>
+      <div><div class="text-xs text-muted uppercase tracking-wide font-semibold">Turnos</div><div class="font-semibold text-ink mt-0.5">{{ sessao.current_turn }} / {{ sessao.state_data.max_turns|default:sessao.max_turns }}</div></div>
+      <div><div class="text-xs text-muted uppercase tracking-wide font-semibold">Custo</div><div class="font-semibold text-ink mt-0.5">R$ {{ sessao.accumulated_cost }}</div></div>
+      <div><div class="text-xs text-muted uppercase tracking-wide font-semibold">Iniciada</div><div class="text-ink mt-0.5">{{ sessao.created_at|date:"d/m/Y H:i" }}</div></div>
+      <div><div class="text-xs text-muted uppercase tracking-wide font-semibold">Concluída</div><div class="text-ink mt-0.5">{% if sessao.finished_at %}{{ sessao.finished_at|date:"d/m/Y H:i" }}{% else %}<span class="text-muted">—</span>{% endif %}</div></div>
     </div>
+    {% if sessao.state_data.terminal_motivo or sessao.state_data.aprovacao.erro or sessao.state_data.aprovacao.reason %}
+    <div class="mt-4 px-4 py-3 rounded-xl text-sm {% if sessao.status == 'FAILED' %}bg-danger-soft/60 text-danger border border-danger/20{% else %}bg-surface-muted text-ink border border-line{% endif %}">
+      <strong>Motivo:</strong>
+      {% if sessao.state_data.terminal_motivo %}{{ sessao.state_data.terminal_motivo }}{% elif sessao.state_data.aprovacao.erro %}{{ sessao.state_data.aprovacao.erro }}{% elif sessao.state_data.aprovacao.reason %}{{ sessao.state_data.aprovacao.reason }}{% endif %}
+    </div>
+    {% elif sessao.status == 'FAILED' %}
+    <div class="mt-4 px-4 py-3 rounded-xl text-sm bg-danger-soft/60 text-danger border border-danger/20">
+      <strong>Motivo:</strong> Falha sem motivo detalhado registrado. Verifique os eventos da trilha abaixo e os logs do worker.
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="bg-surface border border-line rounded-2xl p-5 shadow-sm">
+    <h3 class="font-head text-lg font-bold text-ink m-0 mb-1 flex items-center gap-2"><span class="ms text-accent" aria-hidden="true">folder_open</span> Arquivos gerados</h3>
+    <p class="text-sm text-muted mb-4">Arquivos criados pelas ferramentas nesta sessão, disponíveis para download.</p>
+    {% if artifacts %}
+    <div class="flex flex-wrap gap-2">
+      {% for a in artifacts %}
+      <a href="{% url 'interface_no_code:download_artefato_sessao' sessao.id a.id %}" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-line bg-surface hover:border-accent/40 hover:bg-accent-soft/20 transition text-sm text-ink no-underline">
+        <span class="ms sm text-accent" aria-hidden="true">download</span>
+        <span class="font-medium">{{ a.nome_arquivo }}</span>
+        <span class="text-[11px] text-muted">{{ a.tamanho_bytes|filesizeformat }}{% if a.tool_nome %} · {{ a.tool_nome }}{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-muted m-0">Nenhum arquivo gerado nesta sessão.</p>
+    {% endif %}
+  </section>
+
+  <section class="bg-surface border border-line rounded-2xl p-5 shadow-sm">
+    <h3 class="font-head text-lg font-bold text-ink m-0 mb-1 flex items-center gap-2"><span class="ms text-accent" aria-hidden="true">timeline</span> Trilha de rastreio</h3>
+    <p class="text-sm text-muted mb-4">Eventos de execução em ordem cronológica. Detalhes longos podem ser expandidos.</p>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm border-collapse">
+        <thead>
+          <tr class="text-left text-xs uppercase tracking-wide text-muted border-b border-line">
+            <th class="py-2 pr-3 font-semibold w-16">Turno</th>
+            <th class="py-2 pr-3 font-semibold w-36">Tipo</th>
+            <th class="py-2 pr-3 font-semibold w-32">Nó</th>
+            <th class="py-2 pr-3 font-semibold">Detalhe</th>
+            <th class="py-2 font-semibold w-24 text-right">Custo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for evento in trace %}
+          <tr class="border-b border-line/70 align-top">
+            <td class="py-3 pr-3 text-muted font-mono text-xs">{{ evento.turn }}</td>
+            <td class="py-3 pr-3"><span class="inline-flex px-2 py-0.5 rounded-md bg-surface-muted border border-line text-xs font-semibold text-ink">{{ evento.tipo }}</span></td>
+            <td class="py-3 pr-3 text-muted text-xs font-mono">{{ evento.no }}</td>
+            <td class="py-3 pr-3">
+              {% if evento.detalhe_itens %}
+              <dl class="m-0 space-y-1.5">
+                {% for item in evento.detalhe_itens %}
+                <div class="flex flex-col gap-0.5">
+                  <dt class="text-[11px] font-semibold uppercase tracking-wide text-muted">{{ item.label }}</dt>
+                  <dd class="m-0 text-ink">
+                    {% if item.long %}
+                    <details>
+                      <summary class="cursor-pointer text-accent text-xs font-semibold select-none">Ver conteúdo ({{ item.value|length }} caracteres)</summary>
+                      <pre class="mt-1 p-2.5 rounded-lg bg-slate-900 text-slate-100 text-xs whitespace-pre-wrap break-words overflow-x-auto max-h-64">{{ item.value }}</pre>
+                    </details>
+                    {% else %}
+                    <span class="text-xs break-words">{{ item.value }}</span>
+                    {% endif %}
+                  </dd>
+                </div>
+                {% endfor %}
+              </dl>
+              {% if evento.duracao_ms %}<div class="text-[11px] text-muted mt-1">Duração: {{ evento.duracao_ms }}ms</div>{% endif %}
+              {% else %}
+              <span class="text-muted text-xs">—</span>
+              {% endif %}
+            </td>
+            <td class="py-3 text-right font-mono text-xs text-ink">{{ evento.custo }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="py-8 text-center text-muted">Sem eventos registrados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="bg-surface border border-line rounded-2xl p-5 shadow-sm">
+    <h3 class="font-head text-lg font-bold text-ink m-0 mb-1 flex items-center gap-2"><span class="ms text-accent" aria-hidden="true">footprint</span> Passos</h3>
+    <p class="text-sm text-muted mb-4">Passos da execução da sessão.</p>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm border-collapse">
+        <thead>
+          <tr class="text-left text-xs uppercase tracking-wide text-muted border-b border-line">
+            <th class="py-2 pr-3 font-semibold w-16">Turno</th>
+            <th class="py-2 pr-3 font-semibold">Ação</th>
+            <th class="py-2 pr-3 font-semibold">Ferramenta</th>
+            <th class="py-2 pr-3 font-semibold w-28">Status</th>
+            <th class="py-2 font-semibold w-24 text-right">Custo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for passo in steps %}
+          <tr class="border-b border-line/70">
+            <td class="py-2.5 pr-3 text-muted font-mono text-xs">{{ passo.turn }}</td>
+            <td class="py-2.5 pr-3 text-ink">{{ passo.action }}</td>
+            <td class="py-2.5 pr-3 text-muted font-mono text-xs">{{ passo.tool }}</td>
+            <td class="py-2.5 pr-3"><span class="inline-flex px-2 py-0.5 rounded-md bg-surface-muted border border-line text-xs font-semibold text-ink">{{ passo.status }}</span></td>
+            <td class="py-2.5 text-right font-mono text-xs text-ink">{{ passo.cost }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="py-8 text-center text-muted">Sem passos registrados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </div>
 {% endblock %}
