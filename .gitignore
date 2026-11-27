@@ -7,14 +7,27 @@ dist/
 build/
 *.egg
 
-# Django
+# Django / estado runtime (T179)
+# `data/` é inteiro ignorado: checkpointer LangGraph (sqlite + WAL/SHM),
+# EpochDB embarcado (data/epochdb), sandboxes e o arquivo de schedule do Celery
+# beat são estado de execução, nunca versionado. Nada em data/ é fonte do projeto.
+data/
 db.sqlite3
-data/langgraph.sqlite3
-data/chroma_db/
+db.sqlite3-*
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+staticfiles/
+media/
+celerybeat-schedule*
 
 # Environment
 .env
 .env.local
+.env.*.local
+.env.bak
+.env.*.bak
 .venv/
 venv/
 
@@ -24,12 +37,21 @@ venv/
 *.swp
 *.swo
 
-# Sandbox data
-data/sandbox/
-
 # Reversa
 .reversa/config.user.toml
 _reversa_sdd/
+
+# Agentes e skills do OpenCode (instalados localmente, não versionados)
+.claude/skills/
+
+# Junk de execução (T179): arquivos soltos criados por engano em dev
+_tmp_*
+*.tmp
+.*.swp
+
+# Backups de produção: contêm dados de todos os tenants (T197)
+backups/
+.upgrade-estado
 
 # Vault (segredos)
 .vault/
@@ -37,6 +59,8 @@ _reversa_sdd/
 # Junk package artifacts / stray files
 =*
 
+# Artigos técnicos e comerciais (divulgação) — não versionados
+artigos/
 # OS
 .DS_Store
 Thumbs.db

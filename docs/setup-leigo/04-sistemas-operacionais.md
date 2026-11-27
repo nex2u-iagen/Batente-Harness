@@ -79,6 +79,28 @@ Se preferir instalar o Docker no Windows, use Docker Desktop com WSL2 backend.
 
 > O fluxo do projeto foi pensado para bash. Em Windows puro, o ideal é usar WSL2 ou Git Bash.
 
+### Alternativa nativa (sem WSL2) — item 14
+
+Para quem prefere rodar direto no Windows:
+
+1. Instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) — no
+   PowerShell:
+   `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+2. Clone o repositório e rode no prompt de comando (`cmd`):
+
+```bat
+scripts\iniciar.bat
+```
+
+O script (CRLF, sem acentos) confere o `uv`, cria o `.env` a partir do
+`.env.example` (padrão SQLite em `data\harness_dev.sqlite3`, dentro do projeto e
+fora do git), instala as dependências, cria o diretório `data\`, aplica as
+migrações, cria o super admin `demo` / `admin123` só na primeira vez, sobe o
+servidor em `http://127.0.0.1:8000/login/` e abre o navegador.
+
+> O modo dev nativo não precisa de Docker. O modo full (PostgreSQL+EpochDB)
+> continua exigindo WSL2 ou Docker Desktop.
+
 ## 4) Clonando o projeto
 
 ```bash
@@ -108,9 +130,9 @@ bash scripts/setup_leigo.sh 2
 
 ### O que é usado
 
-- PostgreSQL com `pgvector`
+- PostgreSQL
 - Redis
-- Neo4j Community
+- EpochDB (banco único do RAG)
 - DuckDB
 - Phoenix
 
@@ -135,12 +157,20 @@ Durante a instalação, o sistema pede usuário, e-mail e senha.
 
 - Linux/macOS: script bash completo funciona melhor
 - Windows: use WSL2 para evitar erros de PATH, Docker e permissões
-- Full mode: exige Docker funcional e acesso local às portas 5432, 6379, 7474 e 6006
+- Full mode: exige Docker funcional; a stack sobe via Docker Compose (PostgreSQL/Redis/EpochDB/Phoenix ficam na rede interna do Compose). Para acesso local às portas, use o overlay de dev (`docker-compose.dev.yml`)
 - Dev mode: é a escolha mais simples para quem quer começar sem complicação
 
 ## 10) Resumo rápido
 
 ### Windows
+
+Nativo (sem WSL2), depois de instalar o uv:
+
+```bat
+scripts\iniciar.bat
+```
+
+Com WSL2:
 
 ```bash
 wsl --install
