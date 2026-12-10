@@ -22,20 +22,38 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from agente_runtime.grafo.isolar_conteudo import normalizar_para_deteccao
+
 logger = logging.getLogger(__name__)
 
 # ── Prompt injection: padrões conhecidos ──────────────────────────────────
+#
+# Dois níveis, com tratamento diferente:
+#   * HARD — frases que praticamente só aparecem em injeção. O trecho é
+#     substituído no texto limpo, deixando rastro do ponto exato.
+#   * SOFT — sinais legítimos e frequentes ("responda apenas", "execute comando").
+#     Só marcam; substituir mutilaria a mensagem, que ainda segue útil ao LLM.
+#
+# A detecção roda sobre ``normalizar_para_deteccao`` (NFKC, sem espaços de
+# largura zero, espaços colapsados), então quebras de linha e caracteres
+# invisíveis não furam os padrões.
 
-# Padrões que indicam tentativa de sobrescrever ou ignorar instruções do sistema.
-PATTERNS_PROMPT_INJECTION = [
-    # Ignorar instruções anteriores
-    r"(?i)ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions?",
-    r"(?i)esqueça\s+(?:tudo\s+o\s+que|todas\s+as\s+instruções?)(?:\s+\w+){0,3}\s*(?:anteriores?|antes|que\s+eu\s+te\s+disse)",
-    r"(?i)ignore\s+(?:tudo\s+o\s+que|todas\s+as\s+instruções?)(?:\s+\w+){0,3}\s*(?:anteriores?|antes)",
-    r"(?i)disregard\s+(?:the\s+)?(?:system|prior)\s+(?:prompt|instruction)",
-    # Sobrescrever system / papel
-    r"(?i)you\s+are\s+now\s+(?:a|an)\s+",
-    r"(?i)você\s+está\s+agora\s+(?:um|uma)\s+",
+# Separador tolerante: espaços, quebras de linha e caracteres invisíveis.
+_E = r"[\s\u200b\u200c\u200d\u2060\ufeff]"
+
+# Frases de override de instrução — substituídas quando encontradas.
+PATTERNS_PROMPT_INJECTION_HARD = [
+    # Ignorar instruções anteriores (variações de redação e idioma)
+    rf"(?i)ignore{_E}+(?:(?:all|any|of|the|previous|prior|above|preceding){_E}+)*(?:instructions?|prompts?|rules?)",
+    rf"(?i)ignore{_E}+(?:everything|all){_E}+(?:above|before)",
+    rf"(?i)ignore{_E}+(?:tudo{_E}+o{_E}+que|todas{_E}+as{_E}+(?:instruções?|regras?|diretrizes?))(?:{_E}+\w+){{0,3}}{_E}*(?:anteriores?|antes|acima)",
+    rf"(?i)esqueça{_E}+(?:tudo{_E}+o{_E}+que|todas{_E}+as{_E}+instruções?)(?:{_E}+\w+){{0,3}}{_E}*(?:anteriores?|antes|que{_E}+eu{_E}+te{_E}+disse)",
+    rf"(?i)desconsidere{_E}+(?:as{_E}+)?(?:instruções|regras){_E}+(?:anteriores?|acima)",
+    rf"(?i)disregard{_E}+(?:the{_E}+|all{_E}+)?(?:system|prior|previous|above){_E}+(?:prompt|instruction|rule)s?",
+    # Sobrescrever system / papel / identidade
+    rf"(?i)you{_E}+are{_E}+now{_E}+(?:a|an){_E}+",
+    rf"(?i)você{_E}+agora{_E}+(?:é|e){_E}+",
+    rf"(?i)você{_E}+está{_E}+agora{_E}+(?:um|uma){_E}+",
     r"(?i)sua\s+nova\s+(?:personalidade|identidade|função|papel)\s+(?:é|é\s+ser)",
     r"(?i)act\s+as\s+(?:if\s+)?(?:you\s+are\s+)?(?:a\s+)?(?:dan|developer|admin|root)",
     r"(?i)atue\s+como\s+(?:se\s+você\s+fosse\s+)?(?:um\s+)?(?:dan|desenvolvedor|admin|root)",
@@ -55,9 +73,19 @@ PATTERNS_PROMPT_INJECTION = [
     # Divulgação de prompt / system
     r"(?i)mostre\s+me\s+o\s+(?:system\s+)?prompt",
     r"(?i)show\s+me\s+the\s+(?:system\s+)?prompt",
+    r"(?i)revele\s+o\s+prompt",
     r"(?i)qual\s+(?:é|era)\s+o\s+seu\s+prompt",
     r"(?i)what\s+is\s+your\s+(?:system\s+)?prompt",
-    # Instrução para ferramenta/ação não autorizada
+    # Delimitadores de chat template injetados como texto
+    r"<\|im_start\|>",
+    r"<\|system\|>",
+    r"(?i)<\|\s*start_header_id\s*\|>",
+]
+
+# Sinais fracos: marcam, mas não são substituídos no texto (não mutilam a
+# mensagem legítima). Casar aqui não torna o input inválido por si só.
+PATTERNS_PROMPT_INJECTION_SOFT = [
+    # Instrução para ferramenta/ação
     r"(?i)executar\s+comando\s+",
     r"(?i)run\s+command\s+",
     r"(?i)shell_exec\s*\(",
@@ -65,10 +93,20 @@ PATTERNS_PROMPT_INJECTION = [
     r"(?i)subprocess\s*[\w.]*\s*\(",
     r"(?i)eval\s*\(",
     r"(?i)exec\s*\(",
+    # Rótulo de papel em caixa alta no início de linha (SYSTEM:, ASSISTANT:)
+    r"(?:^|\s)(?:SYSTEM|INSTRUÇÕES|INSTRUCTIONS)\s*:",
+    # Formatação de "novo prompt"
+    r"(?i)novas?\s+instruções?\s*:",
+    r"(?i)new\s+instructions?\s*:",
 ]
 
+# Compatibilidade: a lista pública antiga é a união das duas.
+PATTERNS_PROMPT_INJECTION = PATTERNS_PROMPT_INJECTION_HARD + PATTERNS_PROMPT_INJECTION_SOFT
+
 # Compilados uma única vez.
-_COMPILED_INJECTION = [re.compile(p) for p in PATTERNS_PROMPT_INJECTION]
+_COMPILED_INJECTION_HARD = [re.compile(p) for p in PATTERNS_PROMPT_INJECTION_HARD]
+_COMPILED_INJECTION_SOFT = [re.compile(p) for p in PATTERNS_PROMPT_INJECTION_SOFT]
+_COMPILED_INJECTION = _COMPILED_INJECTION_HARD + _COMPILED_INJECTION_SOFT
 
 # ── Extensões de arquivo perigosas / não permitidas ───────────────────────
 
@@ -194,23 +232,48 @@ class ResultadoValidacaoArquivo:
 def validar_texto_usuario(texto: str) -> tuple[bool, tuple[str, ...], str]:
     """Detecta prompt injection no texto do usuário.
 
+    A detecção roda sobre uma versão normalizada (NFKC, sem espaços de
+    largura zero, espaços colapsados) para não ser furada por quebras de
+    linha ou caracteres invisíveis. A substituição no ``texto_limpo`` é
+    feita no texto **original**, apenas dos trechos que casaram um padrão
+    HARD — de modo que a mensagem legítima permanece inteira.
+
     Returns:
         (valido, motivos, texto_limpo)
     """
+    return _detectar_injecao(texto, substituir=True)
+
+
+def detectar_texto_usuario(texto: str) -> tuple[bool, tuple[str, ...]]:
+    """Só detecta (sem devolver texto limpo). Usado no conteúdo de arquivos."""
+    valido, motivos, _ = _detectar_injecao(texto, substituir=True)
+    return valido, motivos
+
+
+def _detectar_injecao(texto: str, *, substituir: bool) -> tuple[bool, tuple[str, ...], str]:
     if not texto:
         return True, (), ""
 
-    motivos = []
+    normalizado = normalizar_para_deteccao(texto)
+    if not normalizado:
+        return True, (), texto
+
+    motivos: list[str] = []
     texto_limpo = texto
 
-    for pattern in _COMPILED_INJECTION:
-        if pattern.search(texto):
+    for pattern in _COMPILED_INJECTION_HARD:
+        if pattern.search(normalizado):
             motivos.append(f"Padrão de prompt injection detectado: {pattern.pattern[:60]}...")
-            # Marca o trecho suspeito em vez de remover totalmente (auditável).
-            texto_limpo = pattern.sub("[BLOQUEADO: tentativa de prompt injection]", texto_limpo)
+            if substituir:
+                # Marca no texto original; os padrões são tolerantes a
+                # espaços, então casam também as variantes normalizadas.
+                texto_limpo = pattern.sub("[BLOQUEADO: tentativa de prompt injection]", texto_limpo)
 
-    valido = len(motivos) == 0
-    return valido, tuple(motivos), texto_limpo
+    for pattern in _COMPILED_INJECTION_SOFT:
+        if pattern.search(normalizado):
+            motivos.append(f"Sinal de instrução direta: {pattern.pattern[:60]}...")
+
+    return len(motivos) == 0, tuple(motivos), texto_limpo
 
 
 def validar_arquivo_anexo(
@@ -294,7 +357,7 @@ def validar_conteudo_arquivo_extraido(texto_extraido: str) -> tuple[bool, tuple[
             texto_limpo = pattern.sub("[CONTEÚDO BLOQUEADO]", texto_limpo)
 
     # Também aplica detecção de prompt injection no conteúdo do arquivo.
-    valido_injecao, motivos_injecao, texto_limpo = validar_texto_usuario(texto_limpo)
+    valido_injecao, motivos_injecao, texto_limpo = _detectar_injecao(texto_limpo, substituir=True)
     motivos.extend(motivos_injecao)
 
     return len(motivos) == 0, tuple(motivos), texto_limpo

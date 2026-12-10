@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **706** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **709** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -964,3 +964,9 @@
 
 | `a2a_hub/tests/test_tool_a2a.py` | Testes da tool ''a2a_delegar'' (integração A2A -> runtime). | — | — | Não | — |
 | `ferramentas/tools_a2a.py` | Tool ''a2a_delegar'' — ponte entre o runtime do agente e o bridge A2A. | — | — | Não | — |
+
+## Cobertura Completa (sync automático)
+
+| `agente_runtime/grafo/isolar_conteudo.py` | Isolamento de conteúdo não confiável no prompt do agente. | — | — | Não | — |
+| `agente_runtime/tests/test_envelope_integracao.py` | Integração do envelope de conteúdo não confiável no grafo ReAct. | — | — | Não | — |
+| `agente_runtime/tests/test_isolar_conteudo.py` | Testes do envelope de conteúdo não confiável no prompt. | — | — | Não | — |

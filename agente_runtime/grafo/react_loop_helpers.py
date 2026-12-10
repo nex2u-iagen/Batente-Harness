@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Helpers do react_loop: funções utilitárias extraídas do arquivo monolítico original. | sha256:658607d6
+# TRACE: 008-alta-coesao-baixo-acoplamento | Helpers do react_loop: funções utilitárias extraídas do arquivo monolítico original. | sha256:130c84d3
 """Helpers do react_loop: funções utilitárias extraídas do arquivo monolítico original.
 
 Mantém API idêntica para compatibilidade total.
@@ -17,6 +17,11 @@ from typing import Annotated
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
+
+from agente_runtime.grafo.isolar_conteudo import (
+    INSTRUCAO_CONTEUDO_NAO_CONFIAVEL,
+    delimitar_conteudo_nao_confiavel,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -989,7 +994,7 @@ def _montar_system_message(sessao, consulta: str = "", live: dict | None = None)
                     linhas.append(f"- **{m.key}**: {texto_valor}")
                 partes.append(
                     "## Memória do funcionário (contexto retido)\n"
-                    + "\n".join(linhas)
+                    + delimitar_conteudo_nao_confiavel("\n".join(linhas), "memoria_episodica")
                     + "\nUse essas informações para personalizar a resposta quando relevante."
                 )
         except Exception:  # noqa: BLE001
@@ -1018,7 +1023,10 @@ def _montar_system_message(sessao, consulta: str = "", live: dict | None = None)
         servico_memoria = MemoriaService(contexto=contexto_memoria)
         memoria_injetada = servico_memoria.injetar_contexto()
         if memoria_injetada:
-            partes.append("## Memória Agêntica (longo prazo)\n" + memoria_injetada)
+            partes.append(
+                "## Memória Agêntica (longo prazo)\n"
+                + delimitar_conteudo_nao_confiavel(memoria_injetada, "memoria_agentica")
+            )
         if live is not None:
             trace = getattr(servico_memoria, "ultimo_trace_injecao", {}) or {}
             _adicionar_step(
@@ -1041,6 +1049,9 @@ def _montar_system_message(sessao, consulta: str = "", live: dict | None = None)
             )
     except Exception:  # noqa: BLE001
         logger.debug("Falha ao injetar memória agêntica para sessao %s", sessao.id)
+
+    # 11. Isolamento de conteúdo não confiável (injeção indireta)
+    partes.append(INSTRUCAO_CONTEUDO_NAO_CONFIAVEL)
 
     return "\n\n".join(partes) if partes else ""
 
@@ -1123,8 +1134,8 @@ def _recuperar_rag_se_aplicavel(sessao, consulta: str) -> tuple[str, dict | None
         if contexto:
             return (
                 "## Base de Conhecimento\n"
-                "Use as informacoes abaixo para responder quando relevante:\n\n"
-                f"{contexto}",
+                + delimitar_conteudo_nao_confiavel(contexto, "rag", limite=4000)
+                + "\n\nUse as informacoes do bloco acima para responder quando relevante.",
                 info,
             )
         return "", info

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `FerramentaNode` — execução tools + audit | sha256:6ea91a8c
+# TRACE: 008-alta-coesao-baixo-acoplamento | `FerramentaNode` — execução tools + audit | sha256:76cde8b5
 """FerramentaNode: Executa tool_calls, registra ToolCallLog, AgentTraceEvent, live_status."""
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
+from agente_runtime.grafo.isolar_conteudo import delimitar_conteudo_nao_confiavel
 from agente_runtime.grafo.nodes.base import BaseNode
 from agente_runtime.grafo.politica_guardrails import verificar_tool
 from agente_runtime.grafo.react_loop_helpers import (
@@ -21,6 +22,15 @@ from agente_runtime.grafo.react_loop_helpers import (
 from agente_runtime.services.anonimizacao import anonimizar_para_llm
 
 logger = logging.getLogger(__name__)
+
+
+def _envolver_saida_tool(nome: str, conteudo: str) -> str:
+    """Envelopa a saída de uma tool como dado não confiável.
+
+    Erros devolvidos pela tool também entram no envelope: a mensagem de erro
+    pode carregar texto de terceiro (ex.: corpo de erro de uma API).
+    """
+    return delimitar_conteudo_nao_confiavel(conteudo, f"tool_{nome}"[:40])
 
 
 class FerramentaNode(BaseNode):
@@ -89,9 +99,13 @@ class FerramentaNode(BaseNode):
             # T132: decisão do broker é obrigatória ANTES de invocar (fail-closed)
             autorizada, motivo_bloqueio = _autorizada_por_broker(estado, nome)
             resultado_eh_erro = False
+            # Mensagens de controle nascem no harness (não em terceiros) e
+            # ficam fora do envelope de conteúdo não confiável.
+            eh_controle = False
 
             if not autorizada:
                 conteudo = f"Execução bloqueada: {motivo_bloqueio}"
+                eh_controle = True
                 logger.warning(
                     "[S:%s] TOOL BLOQUEADA (broker) | %s | %s",
                     estado["session_id"][:8],
@@ -101,6 +115,7 @@ class FerramentaNode(BaseNode):
             elif ferramenta is None:
                 conteudo = f"Ferramenta não encontrada: {nome}"
                 resultado_eh_erro = True
+                eh_controle = True
             else:
                 is_mcp_tool = nome.startswith("mcp_") or nome.startswith("mcp.")
                 is_skill_tool = "skill" in nome.lower()
@@ -198,9 +213,13 @@ class FerramentaNode(BaseNode):
             )
             _salvar_live_status(estado["session_id"], live)
 
-            # ToolMessage com thought_signature (Gemini)
+            # ToolMessage com thought_signature (Gemini). A saída da tool é
+            # dado não confiável (pode vir de API/arquivo/terceiro): vai
+            # dentro do envelope para não competir com o system prompt.
+            # Mensagens de controle do próprio harness ficam de fora.
+            conteudo_msg = conteudo if eh_controle else _envolver_saida_tool(nome, conteudo)
             tool_msg_kwargs = {
-                "content": conteudo,
+                "content": conteudo_msg,
                 "tool_call_id": id_chamada,
                 "name": nome,
             }
