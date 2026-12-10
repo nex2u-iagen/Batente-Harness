@@ -39,8 +39,8 @@ Versão do ruff: fixada em `uv.lock` (`ruff>=0.16.0`, grupo `dev`) — o resulta
 ## 3. O ratchet: a dívida pode cair, nunca subir
 
 O baseline vive em `scripts/lint-baseline.txt` (gerado, não editado à mão) e hoje registra
-**660 achados** na seleção `E,F,W,B,UP,I` — sendo `F401` (import não usado, 214), `I001`
-(imports fora de ordem, 196) e `E501` (linha longa, 174) a maioria esmagadora.
+**236 achados** na seleção `E,F,W,B,UP,I` — sendo `E501` (linha longa, 131), `F841`
+ variável atribuída e nunca usada, 43) e `F401` (import não usado, 38) a maioria.
 
 ```bash
 uv run python scripts/lint_ratchet.py            # gate: falha se algo aumentar
