@@ -10,6 +10,7 @@ autenticação: o helper é best-effort e registra em log.
 from __future__ import annotations
 
 import logging
+import os
 
 from django.core.cache import cache
 from django.http import HttpRequest
@@ -23,12 +24,34 @@ LIMITES: dict[str, tuple[int, int]] = {
 }
 
 
+#: IPs de proxy confiável que podem definir o X-Forwarded-For. Vazio (padrão):
+#: o header é ignorado — um cliente pode forjar XFF e burlar o throttle
+#: (issue #17). Em produção atrás de proxy, configure ``THROTTLE_PROXY_IPS``.
+THROTTLE_PROXY_IPS: frozenset[str] = frozenset(
+    s.strip() for s in os.environ.get("THROTTLE_PROXY_IPS", "").split(",") if s.strip()
+)
+
+
 def ip_do_request(request: HttpRequest) -> str:
-    """IP do cliente para a chave do throttle (REMOTE_ADDR; proxy via XFF)."""
+    """IP do cliente para a chave do throttle.
+
+    Por padrão usa ``REMOTE_ADDR``: confiar em ``X-Forwarded-For`` sem proxy
+    confiável deixa o cliente renovar o próprio IP a cada request e burlar o
+    lockout (#17). Com ``THROTTLE_PROXY_IPS`` configurado, o XFF é aceito
+    apenas quando o request veio de um proxy da lista, e o IP cliente é o
+    primeiro hop à direita que não seja proxy confiável (XFF é
+    client-controlled até o último proxy).
+    """
+    remoto = request.META.get("REMOTE_ADDR", "desconhecido")
     xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "desconhecido")
+    if xff and remoto in THROTTLE_PROXY_IPS:
+        # Da direita para a esquerda: o último hop é o mais confiável
+        # (anexado pelo proxy que vemos); proxies confiáveis anteriores
+        # também são descartados.
+        for candidato in reversed([p.strip() for p in xff.split(",") if p.strip()]):
+            if candidato not in THROTTLE_PROXY_IPS:
+                return candidato
+    return remoto
 
 
 def _chave(namespace: str, ip: str) -> str:
