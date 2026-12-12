@@ -173,7 +173,13 @@ MAX_ANEXOS_POR_MENSAGEM = 5
 
 # Padrões de conteúdo perigoso detectáveis em texto extraído de arquivo.
 PATTERNS_CONTEUDO_PERIGOSO = [
-    r"(?i)=\(?\+|-[A-Z0-9]+\(?\)?",  # fórmulas Excel perigosas (HYPERLINK, etc.)
+    # Fórmulas Excel perigosas: `=` seguido de função em maiúsculas com
+    # parêntese (ex. `=HYPERLINK("http://evil","x")`, `=SUM(A1:A9)`,
+    # `=+CONCATENATE(A1,B1)`). A regex antiga casava qualquer
+    # `palavra-MAIÚSCULAS` no meio de texto comum, bloqueando anexos
+    # legítimos e deixando passar instruções "leves" (#21). A variante DDE
+    # (`=cmd|'/c calc'!A0`) já é coberta por `cmd\s*/c\s+` adiante.
+    r"(?<![A-Za-z0-9])=[+(]?\s*[A-Z][A-Z0-9.]*\s*[(!]",
     r"(?i)cmd\s*/c\s+",
     r"(?i)powershell\s+-",
     r"(?i)mshta\s+",
