@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o hub Agent-to-Agent (A2A): app `a2a_hub/` para protocolo Agent-to-Agent com marketplace e runtime de conexões agent↔agent, plug-and-play, audit log, telemetry, observabilidade e segurança. Usa a2a-sdk oficial (v1.1.2) para discovery, delegação e monitoramento de tarefas entre agentes. Segue padrões provados do MCP Hub (models, views, bridge, Vault, audit). Entrega MVP com JSON-RPC 2.0, Agent Cards locais/externas, autenticação via Vault e structured logging.

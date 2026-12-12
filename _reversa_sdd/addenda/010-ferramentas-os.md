@@ -8,6 +8,8 @@
 
 Vigente desde 2026-11-17.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega da categoria `os_arquivo` com 16 tools unitárias de manipulação de arquivos do sistema operacional, ancorada no SDD blindado de `_reversa_sdd/ferramentas_os/`. Segue o princípio D003 ("Código impõe, Prompt sugere"): o LLM propõe a operação, mas a segurança (sandbox, allowlist, gate humano, quarentena, rate limit, anti-TOCTOU) vive no código. Fluxo sandbox-first/apply-after: simulação → auditoria → aprovação humana → aplicação atômica com lock e anti-TOCTOU. Nenhuma tool executa código/shell. 23 ações de `actions.md` concluídas (100%).

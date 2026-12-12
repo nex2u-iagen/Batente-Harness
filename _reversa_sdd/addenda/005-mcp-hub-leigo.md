@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o `McpActivationLog` (model com campos: employee FK, preset FK, connector_id UUID, metodo choices, message_text, created_at) com migração e índices, para registro de ativações de presets MCP no modo leigo.

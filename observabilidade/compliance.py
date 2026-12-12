@@ -561,9 +561,82 @@ def pct_dentro_retencao(tenant_id: str, dias: int = 90) -> float:
     if total == 0:
         return 1.0
 
-    cutoff = timezone.now() - timedelta(days=dias)
+    cutoff = timezone.now() - timedelta(dias=dias)
     dentro = (
         filtro_trace.filter(created_at__gte=cutoff).count()
         + filtro_custo.filter(created_at__gte=cutoff).count()
     )
     return dentro / total
+
+
+def rate_limit_por_tenant(
+    tenant_id: str,
+    *,
+    limite: int = 100,
+    janela_segundos: int = 60,
+) -> tuple[bool, int]:
+    """Rate limit por tenant usando o cache compartilhado (Redis em producao).
+
+    Garante que o limite seja respeitado globalmente entre workers, nao
+    apenas por processo (gap GB-10, issue #10).
+
+    Args:
+        tenant_id: ID do tenant a ser rate-limited.
+        limite: Numero máximo de requisicoes por janela.
+        janela_segundos: Duracao da janela em segundos.
+
+    Returns:
+        Tupla (permitido, restantes) onde permitido e False quando o limite
+        foi excedido.
+    """
+    from django.conf import settings
+    from django.core.cache import cache
+
+    if not tenant_id:
+        raise ValueError("tenant_id e obrigatorio: rate limit nunca roda cross-tenant")
+
+    chave = f"rate_limit:tenant:{tenant_id}"
+
+    # Incremento atomico: incr e verificacao em uma unica operacao Redis.
+    # Evita corrida onde dois workers leem o mesmo valor e ambos passam pelo limite.
+    novo = cache.incr(chave)
+    if novo == 1:
+        cache.expire(chave, janela_segundos)
+
+    if novo > limite:
+        return False, 0
+
+    restantes = max(0, limite - novo)
+    return True, restantes
+
+
+def dedup_evento_auditoria(
+    tenant_id: str,
+    tipo_evento: str,
+    identificador_externo: str,
+    *,
+    ttl_segundos: int = 86400,
+) -> bool:
+    """Deduplicacao de eventos de auditoria via cache compartilhado.
+
+    Impede que o mesmo evento de auditoria seja gravado duas vezes em
+    workers diferentes (gap GB-10, issue #10).
+
+    Args:
+        tenant_id: ID do tenant.
+        tipo_evento: Tipo do evento de auditoria.
+        identificador_externo: ID externo do evento (ex: ID de requisicao).
+        ttl_segundos: Tempo de vida da chave de deduplicacao (default 24h).
+
+    Returns:
+        True se o evento e novo (deve ser gravado), False se e duplicado.
+    """
+    from django.conf import settings
+    from django.core.cache import cache
+
+    if not tenant_id or not tipo_evento or not identificador_externo:
+        raise ValueError("todos os argumentos sao obrigatorios")
+
+    chave = f"audit:dedup:{tenant_id}:{tipo_evento}:{identificador_externo}"
+    criado = cache.add(chave, "1", ttl_segundos)
+    return bool(criado)

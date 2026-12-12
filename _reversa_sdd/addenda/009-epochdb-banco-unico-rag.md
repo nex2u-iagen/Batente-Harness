@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Substitui os três armazenamentos atuais do motor de RAG — ChromaDB, pgvector e Neo4j — por um único **EpochDB** operado como servidor HTTP para vetores e grafo. O app continua controlando autorização, geração de embeddings e extração/validação de triplas. O modelo local é o padrão; Gemini é opcional somente quando a política corporativa autorizar processamento externo. A recuperação é isolada por tenant, agente e sessão, com acesso a conhecimento de departamento/empresa explicitamente habilitado por agente. A feature mantém auditoria, governança, observabilidade e os gates de conformidade do Harness.

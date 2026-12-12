@@ -47,6 +47,7 @@ dependencies = [
     "dnspython>=2.6",
     "gunicorn>=23",
     "whitenoise>=6.8",
+    "django-redis>=5.2",
     "epochdb==1.14.2",
     "cryptography>=50.0.0",
 ]

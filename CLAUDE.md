@@ -44,7 +44,7 @@ Imports de referência:
 - `skills.models` — modelos
 - `skills.business` — `compilar_skills()`, `persistir_compilacao()`, `skills_do_agente()`
 - `skills.views` — views CRUD
-- URLs: `{% url 'skills:skill_lista' %}`, `{% url 'skills:skill_detalhe' skill_id=... %}`
+- URLs: `skills:skill_lista`, `skills:skill_detalhe` (tags de template Django `{% url %}`, não executadas pelo Jekyll)
 
 
 ## Política de edição do legado (Reversa)

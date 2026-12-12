@@ -145,7 +145,7 @@ fail-closed.
 | 3.5 | `VAULT_MODE=""` tratado como "desconhecido" | Estado válido (sem Vault, lê `.env`) derrubava o boot | Caso separado: `""` → `None`; só modos realmente desconhecidos falham alto |
 | 3.6 | Teste de anonimização com regex errada (`\*\*\.` = 2 asteriscos) | Falso-positivo de 3 falhas | `\*{3}\.\*{3}\.\*{3}-` (literal `***.***.***-`) |
 | 3.7 | `SetupPrimeiroAcessoMiddleware` redirecionava ~168 testes | Sem superuser no DB de teste, tudo ia para `/super-admin/primeiro-acesso/` | Seed de superuser no `django_db_setup` **+ reaplicação por teste** (`@django_db(transaction=True)` faz flush e apagava o seed) |
-| 3.8 | Template escondia o aviso "ainda não está conectada" quando havia modelo padrão | Usuário sem chave via o chat "funcionando" sem aviso | `{% if ia_nao_conectada %}` (o `modelo_padrao` vira aviso informativo próprio) |
+| 3.8 | Template escondia o aviso "ainda não está conectada" quando havia modelo padrão | Usuário sem chave via o chat "funcionando" sem aviso | `if ia_nao_conectada` (o `modelo_padrao` vira aviso informativo próprio) |
 | 3.9 | Teste de plugin com campos antigos (`nome`/`versao`/`ativo`) | `TypeError` no model atual | Atualizado para `name`/`version`/`is_enabled`/`component_type` |
 | 3.10 | TTL de aprovação (72h) envelhecido de 3h no teste | Sweep não expirava a aprovação | Teste envelhece para 75h |
 | 3.11 | `SANDBOX_VM_*` ausente do `.env.example` | Setup incompleto | 5 variáveis documentadas |

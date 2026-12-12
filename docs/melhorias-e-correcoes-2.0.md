@@ -356,7 +356,7 @@ Cada item pendente traz três blocos:
 **Plano de correção (verificação atual):**
 - **Evidência:** `config_byok.html:20` e `:24` com `value="{{ config.byok_api_key_vault_ref|default:'' }}"`.
 - **Passos:**
-  1. Trocar por `value=""` + `placeholder="{% if config.byok_api_key_vault_ref %}•••• chave salva — digite para trocar{% else %}sk-...{% endif %}"`.
+  1. Trocar por `value=""` + `placeholder="[se chave salva: ••••] [se não: sk-...]"`.
   2. Ideal: migrar a tela para o mesmo `ByokForm` do Billing (a ser feito junto com o item 4).
 - **Testes:** caso `test_config_byok_nao_renderiza_valor_do_vault_ref` (GET não contém o valor salvo).
 
@@ -996,7 +996,7 @@ Cada item pendente traz três blocos:
   e `:100-103` (`_extract_vault_ref` lê `byok_api_key_vault_ref` quando `provider in PROVEDORES_BYOK`
   — `openai` está na lista, `:23-40`).
 - **Passos:**
-  1. Redirecionar `config/byok/` → `billing/byok/` (ou inverter: manter a tela nova e redirecionar a antiga) e atualizar links/`{% url %}` apontados.
+  1. Redirecionar `config/byok/` → `billing/byok/` (ou inverter: manter a tela nova e redirecionar a antiga) e atualizar links/URLs do Django apontados.
   2. No roteador, no fallback para o provedor padrão, usar **só** `platform_api_key_vault_ref`; se vazio → erro `Configure um provedor de IA`.
   3. Envolve os itens 2 e 3 (mesma tela) — fazer num PR só.
 - **Testes:** `billing_byok/tests/` — `test_fallback_nao_reusa_chave_byok_do_provedor_errado`.

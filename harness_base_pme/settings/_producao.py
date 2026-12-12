@@ -9,6 +9,7 @@ separado de ``prod.py`` para ser testável sem subir o ambiente de produção
 
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 __all__ = [
@@ -206,6 +207,15 @@ def checar_producao(
             "produção (risco de escape). Configure um provedor efêmero (e2b/daytona) ou "
             "desative o sandbox."
         )
+
+    # CACHES: Redis obrigatório em produção; locmem só em DEBUG (T178 analogia ao checkpointer).
+    if not debug_ambiente:
+        caches_backend = str(getattr(settings, "CACHES", {}).get("default", {}).get("BACKEND", ""))
+        if "locmem" in caches_backend:
+            problemas.append(
+                "CACHES backend é locmem em produção: use Redis compartilhado entre workers "
+                "(rate limit, deduplicação de auditoria, idempotência de gate devem ser globais)."
+            )
 
     if problemas:
         raise ImproperlyConfigured(
