@@ -110,7 +110,18 @@ def chat_agente(request, session_id=None):
                         f"[Arquivo: {anexo.name}] (conteúdo bloqueado por políticas de segurança)"
                     )
                     continue
-                partes.append(f"[Arquivo: {anexo.name}]\n{conteudo_limpo[:8000]}")
+                # O conteúdo do anexo é dado não confiável: entra no prompt
+                # dentro do envelope de isolamento (mesmo tratamento de RAG,
+                # memória e tools — issues #20/#21).
+                from agente_runtime.grafo.isolar_conteudo import delimitar_conteudo_nao_confiavel
+
+                partes.append(
+                    delimitar_conteudo_nao_confiavel(
+                        f"[Arquivo: {anexo.name}]\n{conteudo_limpo[:8000]}",
+                        f"anexo {anexo.name}",
+                        limite=8500,
+                    )
+                )
             except Exception:
                 partes.append(f"[Arquivo: {anexo.name}] (falha ao ler)")
             finally:
