@@ -317,6 +317,40 @@ def consultar_vetores_escopos(
     return itens
 
 
+def apagar_por_documento(
+    *,
+    tenant_id: str,
+    escopo: str,
+    document_name: str,
+    department_id: str | None = None,
+    agent_template_id: str | None = None,
+) -> int:
+    """Remove do índice os chunks de UM documento da camada (issue #22).
+
+    A apagação é por ``document_name`` (metadado indexado em todo chunk):
+    indexar um documento novo não destrói os demais da mesma camada —
+    comportamento anterior, que apagava a camada inteira e deixava o
+    Postgres marcando todos os documentos como ``INDEXED``.
+    """
+    if not document_name:
+        raise ValueError("document_name é obrigatório para apagar por documento")
+    namespace = _namespace_de_escopo(escopo, department_id, agent_template_id)
+    repo = repositorio(tenant_id, namespace)
+    filtros = _filtros_de_camada(
+        {
+            "tipo": escopo,
+            "department_id": department_id,
+            "agent_template_id": agent_template_id,
+        }
+    )
+    filtros["document_name"] = document_name
+    apagados = 0
+    for memoria in _listar(repo, tenant_id=tenant_id, namespace=namespace, filtros=filtros):
+        repo.apagar(str(memoria.id))
+        apagados += 1
+    return apagados
+
+
 def apagar_por_escopo(
     *,
     tenant_id: str,

@@ -317,6 +317,52 @@ def test_pipeline_indexa_documento_na_camada_empresa(ambiente_vetorial, monkeypa
 
 
 @pytest.mark.django_db
+def test_pipeline_reindexacao_preserva_outros_documentos_da_camada(ambiente_vetorial, monkeypatch):
+    """#22: indexar um novo documento NÃO apaga os anteriores da camada.
+
+    Antes, a "re-indexação limpa" chamava apagar_por_escopo e destruíra a
+    camada inteira — o Postgres mantinha todos como INDEXED, mas o índice
+    só tinha o último documento.
+    """
+    import rag.pipeline as mod_pipeline
+    from rag.backend_vetorial import consultar_vetores
+
+    monkeypatch.setattr(
+        "rag.pipeline.leitura.ler_arquivo", lambda caminho: "conteudo do documento" * 10
+    )
+
+    ctx = ambiente_vetorial
+    mod_pipeline.indexar_documento(
+        ctx["dept"], "doc_um.md", escopo="agente", agent_template=ctx["agente"]
+    )
+    mod_pipeline.indexar_documento(
+        ctx["dept"], "doc_dois.md", escopo="agente", agent_template=ctx["agente"]
+    )
+
+    # Ambos os documentos continuam na base.
+    nomes = {RagDocumento.objects.get(document_name=n).status for n in ("doc_um.md", "doc_dois.md")}
+    assert nomes == {"INDEXED"}
+
+    # E ambos voltam na recuperação vetorial da camada (união de camadas).
+    from rag.backend_vetorial import consultar_vetores_escopos
+
+    recuperados = consultar_vetores_escopos(
+        tenant_id=str(ctx["tenant"].id),
+        consulta="conteudo do documento",
+        top_k=10,
+        camadas=[
+            {
+                "tipo": "agente",
+                "department_id": str(ctx["dept"].id),
+                "agent_template_id": str(ctx["agente"].id),
+            }
+        ],
+    )
+    nomes_recuperados = {r.get("document_name") or r.get("documento") for r in recuperados}
+    assert nomes_recuperados >= {"doc_um.md", "doc_dois.md"}, nomes_recuperados
+
+
+@pytest.mark.django_db
 def test_pipeline_indexa_sem_etapa_de_grafo(ambiente_vetorial, monkeypatch, caplog):
     """T031: sem etapa Neo4j — indexação direta em INDEXED, sem config de grafo."""
     import logging
