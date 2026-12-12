@@ -1,3 +1,4 @@
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de isolamento cross-tenant em todas as entradas de chat (issue #12). | sha256:3fd9ded4
 # TRACE: 012-isolamento-tenant | Teste de isolamento cross-tenant no chat. | sha256:pendente
 """Testes de isolamento cross-tenant em todas as entradas de chat (issue #12).
 
@@ -7,11 +8,9 @@ retornam 404/403 em todas as entradas de chat (view, AJAX/API).
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
-from django.test import Client
 from django.contrib.auth.models import User
+from django.test import Client
 
 from agente_runtime.models import AgentSession, AgentTemplate
 from multi_tenant.models import Department, Employee, Tenant

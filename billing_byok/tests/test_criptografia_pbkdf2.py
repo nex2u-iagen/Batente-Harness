@@ -1,3 +1,4 @@
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de unidade para derivacao PBKDF2 da chave Fernet. | sha256:aea56e60
 # TRACE: 012-chaves-cifradas-banco-magalu | Teste de derivação PBKDF2 da chave Fernet. | sha256:pendente
 """Testes de unidade para derivacao PBKDF2 da chave Fernet.
 
@@ -9,7 +10,6 @@ testes com SECRET_KEYs diferentes.
 from __future__ import annotations
 
 from django.test import TestCase, override_settings
-from unittest import mock
 
 
 class TestObterChaveFernetPBKDF2(TestCase):

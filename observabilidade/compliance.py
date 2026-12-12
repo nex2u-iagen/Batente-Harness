@@ -561,7 +561,7 @@ def pct_dentro_retencao(tenant_id: str, dias: int = 90) -> float:
     if total == 0:
         return 1.0
 
-    cutoff = timezone.now() - timedelta(dias=dias)
+    cutoff = timezone.now() - timedelta(days=dias)
     dentro = (
         filtro_trace.filter(created_at__gte=cutoff).count()
         + filtro_custo.filter(created_at__gte=cutoff).count()
@@ -589,7 +589,6 @@ def rate_limit_por_tenant(
         Tupla (permitido, restantes) onde permitido e False quando o limite
         foi excedido.
     """
-    from django.conf import settings
     from django.core.cache import cache
 
     if not tenant_id:
@@ -631,7 +630,6 @@ def dedup_evento_auditoria(
     Returns:
         True se o evento e novo (deve ser gravado), False se e duplicado.
     """
-    from django.conf import settings
     from django.core.cache import cache
 
     if not tenant_id or not tipo_evento or not identificador_externo:

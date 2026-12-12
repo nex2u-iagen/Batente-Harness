@@ -41,6 +41,8 @@ EXCLUDE_DIRS = {
     "_reversa_sdd",
     "_reversa_docs",
     "_reversa_forward",
+    "_reversa_refactor",
+    "_reversa_bugs",
 }
 EXCLUDE_PARTS = {"migrations"}
 
