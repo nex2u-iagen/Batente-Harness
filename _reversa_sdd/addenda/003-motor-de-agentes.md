@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-16.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o motor de agentes: fundação determinística, auditável e observável. Inclui modelo `AgentSpec`, checkpointer Postgres do LangGraph, modelo de configuração de modelos por tenant, serviço de modelos (BYOK + plataforma), migração de aprovação para `interrupt()`/`Command(resume)`, event store de traces, medição de custo, blueprints de grafo (react_loop, vision_loop, spec_loop, geracao_loop), ToolBus LangChain, bridge MCP, gate de aprovação, app de análise DuckDB (analise), app de observabilidade OTel, servidor/cliente A2A, skill criador-de-skills, página de configurações, organograma PME, auditoria por agente, modos de execução, automação com Celery beat, provedores LLM, governance level, presets MCP, tools REST, wizard de agente, skills invisíveis, página de configurações consolidada.

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Context processors da interface no-code. | sha256:54294f7c
+# TRACE: 008-alta-coesao-baixo-acoplamento | Context processors da interface no-code. | sha256:07c78c1e
 """Context processors da interface no-code.
 
 Fornece a árvore hierárquica Empresa → Departamentos → Agentes para a
@@ -6,6 +6,8 @@ navegação lateral (organograma) e a identidade da marca Batente.
 """
 
 from django.conf import settings
+
+from harness_base_pme.versao import versao_atual
 
 
 def organograma(request):
@@ -147,5 +149,6 @@ def marca(request):
         "site_nome": getattr(settings, "SITE_NOME", "Batente"),
         "site_slogan_oficial": getattr(settings, "SITE_SLOGAN_OFICIAL", "IA que pega no Batente"),
         "site_slogan_informal": getattr(settings, "SITE_SLOGAN_INFORMAL", "Bora pro batente!"),
-        "site_versao": getattr(settings, "HARNESS_VERSION", "1.1.0"),
+        # Sem HARNESS_VERSION explícita, a UI acompanha a fonte única (pyproject).
+        "site_versao": getattr(settings, "HARNESS_VERSION", None) or versao_atual(),
     }

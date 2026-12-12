@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **717** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **722** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -480,7 +480,6 @@
 | `multi_tenant/onboarding.py` | Provisionamento mínimo de um tenant (onboarding interno, T180). | — | — | Não | — |
 | `multi_tenant/papeis.py` | Matriz de papéis e capacidades da PME (T115). | — | — | Não | — |
 | `multi_tenant/test_onboarding.py` | Onboarding interno e catálogo de planos (T180). | — | — | Não | — |
-| `multi_tenant/tests.py` | Testes de isolamento multi-tenant do Harness Base PME. | — | — | Não | — |
 | `observabilidade/__init__.py` | Pacote observabilidade — importações e exports | — | — | Não | — |
 | `observabilidade/apps.py` | App de observabilidade LLM — instrumentacao, compliance e dashboard. | — | — | Não | — |
 | `observabilidade/callback_roteador.py` | Callback para instrumentacao do RoteadorLLM (httpx direto). | — | — | Não | — |
@@ -990,3 +989,15 @@
 ## Cobertura Completa (sync automático)
 
 | `agente_runtime/grafo/tests/test_isolamento_tenant_runtime.py` | Testes de isolamento multi-tenant no runtime do agente. | — | — | Não | — |
+
+## Cobertura Completa (sync automático)
+
+| `billing_byok/tests/test_criptografia_pbkdf2.py` | Testes de unidade para derivacao PBKDF2 da chave Fernet. | — | — | Não | — |
+| `harness_base_pme/tests/test_settings_cache.py` | Testes de unidade para configuracao CACHES nos guardrails (issue #10). | — | — | Não | — |
+| `interface_no_code/tests/test_chat_isolamento_tenant.py` | Testes de isolamento cross-tenant em todas as entradas de chat (issue #12). | — | — | Não | — |
+| `multi_tenant/tests/__init__.py` | Pacote multi_tenant/tests — importações e exports | — | — | Não | — |
+| `multi_tenant/tests/test_plan_status.py` | Testes de unidade para maquina de estados Tenant.plan_status. | — | — | Não | — |
+
+## Cobertura Completa (sync automático)
+
+| `multi_tenant/tests/test_isolamento_multitenant.py` | Testes de isolamento multi-tenant do Harness Base PME. | — | — | Não | — |

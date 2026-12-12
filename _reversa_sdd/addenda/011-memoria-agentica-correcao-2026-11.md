@@ -9,6 +9,8 @@
 ## Vigência
 
 Vigente desde 2026-11-29. Corrige a redação de `_reversa_sdd/memoria_agentica/design.md`
+
+Superado pela re-extração de 2026-12-11.
 sem alterar o arquivo original.
 
 ## Correção 1 — direção de `superseded_by`

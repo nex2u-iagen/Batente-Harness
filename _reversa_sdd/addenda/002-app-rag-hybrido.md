@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o motor Graph Híbrido independente do app `rag`: modelos `RagDocumento`, `RagChunk`, `RagQueryLog`; leitura multi-formato (PDF/CSV/XLSX/texto), chunking, embeddings CPU com fastembed/ONNX, base vetorial ChromaDB com isolamento por tenant/department, amostragem semântica, schema ontológico, extração de entidades/relações, agregação map-reduce, Cypher determinístico para Neo4j, recuperação vetorial top-k, consulta ao grafo, geração aumentada (vetor + grafo → prompt pt-br), serviço público `recuperar_contexto()`, auditoria via `RagQueryLog` e admin Django. Posteriormente, a feature 009 substituiu ChromaDB+Neo4j por EpochDB como único armazenamento do RAG.

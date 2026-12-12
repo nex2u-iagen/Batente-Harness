@@ -42,16 +42,22 @@ Leia o CLA completo em [`CLA.md`](CLA.md).
 Antes de começar, leia:
 - [`CLA.md`](CLA.md) — o acordo de licença de contribuidor
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — nosso código de conduta (se existir)
+- [`docs/processo-correcoes.md`](docs/processo-correcoes.md) — os 6 portões de uma correção
 - [`docs/standards/python.md`](docs/standards/python.md) — padrões de código Python
 - [`docs/standards/cicd.md`](docs/standards/cicd.md) — gates de CI/CD
+- [`docs/governanca/gestao-branches.md`](docs/governanca/gestao-branches.md) — trunk-based a partir de `main`
 
 ### 2. Crie um fork e uma branch
 
 ```bash
 git clone https://github.com/nex2u-iagen/Batente-Harness.git
 cd Batente-Harness
-git checkout -b feat/minha-contribuicao
+git checkout main && git pull
+git checkout -b fix/meu-defeito   # ou feat/, docs/, hotfix/
 ```
+
+> O projeto é **trunk-based**: toda branch nasce da `main` atualizada e volta para ela.
+> Não existe branch de integração intermediária.
 
 ### 3. Siga os padrões de código
 
@@ -67,12 +73,16 @@ Todos os arquivos Python devem seguir o padrão definido em [`docs/standards/pyt
 
 ```bash
 uv run ruff check .
-uv run ruff format --check .
-uv run python scripts/validate_traceability.py
+uv run ruff format --check <apps>/ scripts/ conftest.py manage.py
 uv run python scripts/lint_ratchet.py
+uv run python scripts/validate_traceability.py
 uv run python manage.py makemigrations --check --dry-run
-uv run python -m pytest -q
+uv lock --check
+uv run python -m pytest -q <arquivo do teste> <módulo vizinho>
 ```
+
+> Correção precisa de **prova de falha**: o teste novo deve falhar na `main` antes da
+> correção e passar depois. Anexe as duas saídas no PR.
 
 ### 5. Abra uma Pull Request
 
@@ -85,11 +95,17 @@ uv run python -m pytest -q
 
 ## Regras de Branch Protection
 
-A branch `main` está protegida. Para fazer merge:
+A branch `main` é o tronco e só recebe merge por PR. Para fazer merge:
 
-1. Todos os status checks do CI devem passar (`lint`, `deploy`, `test`).
+1. Todos os status checks do CI devem passar: `Ruff lint + format`,
+   `Deploy (compose e imagem)` e `Testes pytest`.
 2. O bot de verificação do CLA deve aprovar sua contribuição.
 3. Pelo menos um mantenedor deve revisar e aprovar a Pull Request.
+4. O PR deve estar atualizado com a `main` e sem force-push.
+
+PRs vindos de fork exigem aprovação manual do workflow antes de rodar. Enquanto o run
+estiver em `action_required`, não existe check verde — o mantenedor aprova o run e
+revalida a correção localmente antes do merge.
 
 ---
 

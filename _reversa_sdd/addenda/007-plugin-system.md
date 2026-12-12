@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o sistema de plugins do harness: app `plugin/` com models (`Plugin`, `PluginComponent`, `PluginAuditLog`), serviços (`ClaudeCodeAdapter`, `PluginRegistry`), views CRUD (install, activate, deactivate), URLs, admin Django, templates HTML, signals de auditoria e testes de integração. Suporta manifest.json e .claude-plugin/plugin.json, com `PluginTenantConfig` para multi-tenant.

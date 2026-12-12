@@ -1,6 +1,6 @@
 [project]
 name = "harness-base-pme"
-version = "1.1.0"
+version = "1.2.0"
 description = "Plataforma Agent Harness Multi-Tenant — PMEs criam agentes de IA no-code seguros com cobrança recorrente e BYOK."
 requires-python = ">=3.13"
 license = {text = "AGPL-3.0-only"}
@@ -47,6 +47,7 @@ dependencies = [
     "dnspython>=2.6",
     "gunicorn>=23",
     "whitenoise>=6.8",
+    "django-redis>=5.2",
     "epochdb==1.14.2",
     "cryptography>=50.0.0",
 ]

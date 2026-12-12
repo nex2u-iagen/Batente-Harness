@@ -6,7 +6,28 @@ O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+Consolidação de segurança e processo. As versões seguintes incrementam o patch em 1
+(`1.2.1`, `1.2.2`, …), uma por correção, com o que foi tratado descrito na entrada.
+
+### Security
+- **#11**: chave Fernet derivada com PBKDF2-HMAC-SHA256 (480.000 iterações, salt fixo)
+  e cache invalidado quando `SECRET_KEY` muda (`billing_byok/services/criptografia.py`).
+- **#10**: `CACHES` exige backend compartilhado fora de `DEBUG`; LocMem recusado em
+  produção (`harness_base_pme/settings/`).
+- **#12** (parcial): retenção/compliance escopada por `tenant_id` e testes de acesso
+  cross-tenant no chat (view, AJAX e relatório). O webhook de agendamento segue pendente.
+
 ### Added
+- `docs/processo-correcoes.md`: os 6 portões de uma correção (issue, prova vermelho→verde,
+  correção mínima, gates, PR/CI, merge), severidade com prazo, checklist de contribuição
+  externa e versionamento.
+- `docs/release-1.2.0.md`: notas do release.
+- Testes de segurança: `billing_byok/tests/test_criptografia_pbkdf2.py`,
+  `harness_base_pme/tests/test_settings_cache.py`,
+  `interface_no_code/tests/test_chat_isolamento_tenant.py`,
+  `multi_tenant/tests/test_plan_status.py`.
 - Documentação de piloto público: `SECURITY.md`, `CONTRIBUTING.md`, templates de issue/PR.
 - README principal atualizado para release/piloto (arquitetura, módulos, setup, governança, avisos).
 - EpochDB atualizado de `1.11.2` para `1.14.2` com novas funcionalidades de memória:
@@ -18,6 +39,11 @@ O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.
   - Model pooling para eliminação de carregamento duplicado de embedder/extractor (~600MB por tenant)
 
 ### Changed
+- Fluxo de branches passa a ser **trunk-based**: `feat/`, `fix/`, `hotfix/` e `docs/`
+  nascem da `main` e voltam para ela; `dev` fica como legado.
+- Versão sincronizada em `pyproject.toml`, `uv.lock`, `.env.example` e no fallback de
+  `settings`; a interface passa a exibir `HARNESS_VERSION` ou, na ausência, a versão
+  lida do `pyproject.toml` (fonte única).
 - `scripts/setup_leigo.sh`: aviso final de produção corrigido para exigir `SANDBOX_PROVIDER` efêmero seguro (não vazio/docker).
 - `docs/setup-leigo/*`: ajustes de consistência para modo full Docker, portas/rede interna e fluxo de migração.
 - `docs/rag/README.md`: versão atualizada para 1.2 com documentação de wildcard, namespaces aninhados, Adaptive Query e novos parâmetros de query.
@@ -25,6 +51,11 @@ O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.
 - `README.md`: stack técnica atualizada para EpochDB 1.14.2; nova seção "Novidades da Memória (EpochDB 1.14.2)".
 
 ### Fixed
+- **#7**: `uv.lock` sincronizado com o `pyproject.toml` (`uv lock --check` limpo).
+- `test_versao_esta_documentada_no_env_example` voltou ao verde: `.env.example` estava em
+  `0.2.15` enquanto o projeto já estava em `1.1.0`.
+- Rastreabilidade: 5 arquivos de teste remapeados (717 → 722) e hashes de `context_processors.py`
+  e `settings/_producao.py` recalculados (`validate_traceability` verde).
 - Correções de renderização do chat: normalização defensiva de conteúdo `[object Object]` (backend + template/marked).
 
 ## [0.2.15] - 2026-11-26

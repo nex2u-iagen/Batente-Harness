@@ -140,6 +140,9 @@ jobs:
         run: uv run python -m pytest -q
         env:
           CELERY_TASK_ALWAYS_EAGER: "True"
+          # Sem isto o settings cai no default SQLite e os testes que exigem
+          # Postgres (checkpointer, RAG) falham: o serviço abaixo ficava sem uso.
+          DATABASE_URL: postgresql://harness:harness@localhost:5432/harness_base_pme
           POSTGRES_HOST: localhost
           POSTGRES_PORT: "5432"
           POSTGRES_DB: harness_base_pme

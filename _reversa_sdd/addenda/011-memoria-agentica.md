@@ -8,6 +8,8 @@
 
 Vigente desde 2026-11-17.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega da memória agêntica de longo prazo: app `memoria_agentica/` com 4 camadas CoALA (Working, Episodic, Semantic, Procedural) persistidas em EpochDB 1.11.2 (banco único do RAG, feature 009), com aprendizado via dreaming offline (Celery beat diário). Gate fail-closed de política de IA: sem política ativa, memória é desabilitada. 48 de 48 ações do `actions.md` concluídas (100%).

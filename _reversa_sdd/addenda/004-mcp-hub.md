@@ -9,6 +9,8 @@
 
 Vigente desde 2026-11-14.
 
+Superado pela re-extração de 2026-12-11.
+
 ## Resumo da entrega
 
 Entrega o MCP Hub: marketplace e runtime de conexões MCP plug-and-play, com presets, instalação de conectores, toggle ativar/desativar, auditoria e templates. Segue o padrão de app separada (models, views, bridge, Vault, audit). Inclui 60 presets (incl. verticais BR).

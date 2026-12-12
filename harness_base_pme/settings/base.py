@@ -280,7 +280,7 @@ VAULT_MOUNT = env("VAULT_MOUNT", default="secret")
 HARNESS_DEFAULT_PROVIDER = env("HARNESS_DEFAULT_PROVIDER", default="openai")
 HARNESS_DEFAULT_MODEL = env("HARNESS_DEFAULT_MODEL", default="gpt-4o-mini")
 # Versão da imagem/build do Harness Base PME (exibida no sidebar e nas tags Docker).
-HARNESS_VERSION = env("HARNESS_VERSION", default="0.2.17")
+HARNESS_VERSION = env("HARNESS_VERSION", default="1.2.0")
 
 # Configuração do app de RAG (banco único EpochDB, feature 009)
 # Opt-in explícito (T140): sem RAG_HABILITADO=True o chat recusa recuperar
@@ -348,3 +348,22 @@ OBSERVABILIDADE_RETENCAO_TOTAL_DIAS = env.int("OBSERVABILIDADE_RETENCAO_TOTAL_DI
 # Default False (producao loga so metadados: chars, custo, status);
 # dev.py liga para desenvolvimento.
 LOG_CONTEUDO_CONVERSA = env.bool("LOG_CONTEUDO_CONVERSA", default=False)
+
+# ── Cache (T178 analogia ao checkpointer: Redis obrigatorio em producao) ──
+# Em desenvolvimento/teste usa locmem (apenas para testes de unidade).
+# Em producao/staging exige Redis compartilhado entre workers (rate limit,
+# deduplicacao de auditoria, idempotencia de gate/broker devem ser globais).
+# Nunca use locmem fora de DEBUG: o check de startup em _producao.py recusa.
+if DEBUG:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": env("REDIS_URL", default="redis://redis:6379/0"),
+        }
+    }
