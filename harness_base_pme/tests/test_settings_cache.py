@@ -1,3 +1,4 @@
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de unidade para configuracao CACHES nos guardrails (issue #10). | sha256:13486aa0
 # TRACE: 010-cache-guardrails | Teste de configuracao CACHES para guardrails. | sha256:pendente
 """Testes de unidade para configuracao CACHES nos guardrails (issue #10).
 
@@ -74,6 +75,11 @@ class TestCachesProducao(TestCase):
                 debug_ambiente=False,
                 sandbox_provider="e2b",
                 vault_mode="hashicorp",
+                caches={
+                    "default": {
+                        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                    }
+                },
             )
         self.assertIn("CACHES", str(ctx.exception))
         self.assertIn("locmem", str(ctx.exception))

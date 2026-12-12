@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Verifica que nenhum arquivo do repo afirma que PL 2338/2023 é Lei 15.160/2025. | sha256:65add3fb
+# TRACE: 008-alta-coesao-baixo-acoplamento | Verifica que nenhum arquivo do repo afirma que PL 2338/2023 é Lei 15.160/2025. | sha256:9baf4de7
 #!/usr/bin/env python3
 # TRACE: 018-pl-2338-nao-e-lei | Script anti-regressão: garante que PL 2338/2023 não seja afirmado como Lei 15.160/2025. | sha256:pendente
 """Verifica que nenhum arquivo do repo afirma que PL 2338/2023 é Lei 15.160/2025.
@@ -16,8 +16,8 @@ Ignora contextos negativos (ex: "PL 2338 não é Lei 15.160").
 from __future__ import annotations
 
 import re
-from pathlib import Path
 import sys
+from pathlib import Path
 
 # Padrões que NÃO devem aparecer em afirmação positiva em nenhum arquivo do repo.
 PATTERNS_PROIBIDOS = [

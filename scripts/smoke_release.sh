@@ -85,7 +85,7 @@ if [[ $SKIP_BUILD -eq 1 ]]; then
 else
     log "2/6 Build da imagem de produção"
     if docker compose build app; then
-        ok "imagem construída (harness-base-pme:local)"
+        ok "imagem construída (harness-base-pme:$(valor_do_env HARNESS_VERSION))"
     else
         falha "docker compose build app"
         exit 1

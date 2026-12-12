@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Configuração do ambiente de produção. | sha256:c331d4a8
+# TRACE: 008-alta-coesao-baixo-acoplamento | Configuração do ambiente de produção. | sha256:de9e3258
 """Configuração do ambiente de produção.
 
 Aplica as regras de endurecimento de ``_producao`` e **falha no startup**
@@ -11,6 +11,7 @@ from ._producao import *  # noqa: F401,F403
 from ._producao import checar_producao, perfil_http
 from .base import *  # noqa: F401,F403
 from .base import (
+    CACHES,
     DATABASES,
     SANDBOX_PROVIDER,
     VAULT_MODE,
@@ -46,6 +47,7 @@ checar_producao(
     debug_ambiente=_DEBUG_AMB,
     sandbox_provider=SANDBOX_PROVIDER,
     vault_mode=VAULT_MODE,
+    caches=CACHES,
 )
 
 LOGGING = {

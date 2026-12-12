@@ -1,3 +1,4 @@
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de unidade para maquina de estados Tenant.plan_status. | sha256:cf7a5a90
 # TRACE: 014-isolamento-departamento-namespaces | Teste de transicoes de estado Tenant.plan_status. | sha256:pendente
 """Testes de unidade para maquina de estados Tenant.plan_status.
 

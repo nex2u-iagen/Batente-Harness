@@ -7,8 +7,8 @@
 **Slogan oficial:** IA que pega no Batente  
 **Slogan informal:** Bora pro batente!
 
-**v1.1.0** | Python 3.13+ | Django 5.x | LangGraph | PostgreSQL + EpochDB 1.14.2 (RAG) + Redis  
-**Status:** Feature 008 concluída (correções 2.0: 36/36) | Feature 009 concluída (EpochDB) | Governança de IA implementada | Memória: wildcard `*`, namespaces aninhados, Adaptive Query (EpochDB 1.14.2)
+**v1.2.0** | Python 3.13+ | Django 5.x | LangGraph | PostgreSQL + EpochDB 1.14.2 (RAG) + Redis  
+**Status:** 1.2.0 consolidada (segurança #7/#10/#11 + processo de correção) | Feature 008 concluída (correções 2.0: 36/36) | Feature 009 concluída (EpochDB) | Governança de IA implementada | Memória: wildcard `*`, namespaces aninhados, Adaptive Query (EpochDB 1.14.2)
 
 ---
 
@@ -112,6 +112,19 @@ Acesse a tela de login. Você verá a marca do Batente com o slogan **IA que peg
 2. Escolha um provedor (OpenAI, Anthropic, DeepSeek, Groq, NVIDIA, OpenRouter e outros)
 3. Configure a chave de API via Vault (nunca em texto claro)
 4. Teste a conexão
+
+---
+
+## Como correções são entregues
+
+Cada correção nasce de uma issue com reprodução e critério de aceite, prova a falha
+(test vermelho) antes da correção e entra por PR com CI verde. O fluxo completo, com
+os 6 portões e os prazos por severidade, está em
+[`docs/processo-correcoes.md`](docs/processo-correcoes.md).
+
+Releases: `1.2.0` consolida o pacote atual; a partir dela, cada correção gera a próxima
+versão `1.2.N+1` (patch +1, sempre crescente), com o que foi tratado registrado no
+`CHANGELOG.md` e no GitHub Release.
 
 ---
 
@@ -311,7 +324,7 @@ Crie o `.env` a partir do modelo de produção e ajuste todos os valores obrigat
 
 ```bash
 # 1) build da imagem com a tag do release
-HARNESS_VERSION=1.1.0 docker compose build app
+HARNESS_VERSION=1.2.0 docker compose build app
 
 # 2) subir banco e rodar migrações (janela única, antes de qualquer tráfego)
 docker compose up -d postgres
@@ -321,7 +334,7 @@ docker compose run --rm migrate
 docker compose up -d app celery celery-beat
 
 # 4) verificar o health
-curl -s http://127.0.0.1:8000/health/   # {"status":"ok","versao":"1.1.0",...}
+curl -s http://127.0.0.1:8000/health/   # {"status":"ok","versao":"1.2.0",...}
 ```
 
 Depois, crie o primeiro super user pelo navegador em `/super-admin/primeiro-acesso/`.
