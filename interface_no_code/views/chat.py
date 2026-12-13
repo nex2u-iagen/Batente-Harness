@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `chat_agente`, `nova_sessao`, `retry_sessao`, `encerrar_sessao`, `chat_status_ajax` | sha256:0c0088d8
+# TRACE: 008-alta-coesao-baixo-acoplamento | `chat_agente`, `nova_sessao`, `retry_sessao`, `encerrar_sessao`, `chat_status_ajax` | sha256:f842cc5c
 """Views de chat com agentes.
 
 Este módulo contém views para o chat com agentes: criação de sessões,
