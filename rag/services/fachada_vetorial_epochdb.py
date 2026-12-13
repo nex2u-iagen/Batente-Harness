@@ -352,13 +352,26 @@ def apagar_por_documento(
     filtros["document_name"] = document_name
     excluidos = set(excluir_chroma_ids or [])
     apagados = 0
+    falhas = 0
     for memoria in _listar(repo, tenant_id=tenant_id, namespace=namespace, filtros=filtros):
         chroma_id = str((memoria.metadata or {}).get("chroma_id") or memoria.id)
         if chroma_id in excluidos:
             continue
-        repo.apagar(str(memoria.id))
-        apagados += 1
-    if apagados == 0:
+        try:
+            repo.apagar(str(memoria.id))
+            apagados += 1
+        except Exception as exc:  # noqa: BLE001 — nao parar a apagacao por um chunk
+            falhas += 1
+            logger.warning(
+                "apagar_por_documento: falha ao apagar chunk | "
+                "tenant=%s escopo=%s document_name=%s chroma_id=%s erro=%s",
+                tenant_id,
+                escopo,
+                document_name,
+                chroma_id,
+                exc,
+            )
+    if apagados == 0 and falhas == 0:
         logger.warning(
             "apagar_por_documento: nenhum chunk encontrado para apagar | "
             "tenant=%s escopo=%s document_name=%s department_id=%s agent_template_id=%s",
