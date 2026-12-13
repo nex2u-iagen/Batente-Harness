@@ -9,6 +9,7 @@ Responsabilidade: Interface de chat, gerenciamento de sessões, anexos.
 from __future__ import annotations
 
 import logging
+import re
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -115,10 +116,14 @@ def chat_agente(request, session_id=None):
                 # memória e tools — issues #20/#21).
                 from agente_runtime.grafo.isolar_conteudo import delimitar_conteudo_nao_confiavel
 
+                # Sanitiza o rotulo de origem (nome do arquivo eh controlado pelo
+                # usuario e pode conter caracteres que quebram o envelope).
+                origem_segura = re.sub(r"[^a-z0-9_-]", "", f"anexo {anexo.name}".lower()) or "anexo"
+
                 partes.append(
                     delimitar_conteudo_nao_confiavel(
                         f"[Arquivo: {anexo.name}]\n{conteudo_limpo[:8000]}",
-                        f"anexo {anexo.name}",
+                        origem_segura,
                         limite=8500,
                     )
                 )
