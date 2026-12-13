@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **724** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **725** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -1009,3 +1009,7 @@
 ## Cobertura Completa (sync automático)
 
 | `interface_no_code/tests/test_dashboard_home.py` | Regressão do dashboard (issue #23): 200 com e sem provedores configurados. | — | — | Não | — |
+
+## Cobertura Completa (sync automático)
+
+| `permissoes/tests/test_throttle_ip.py` | Testes do IP usado na chave do throttle (issue #17: bypass via XFF). | — | — | Não | — |

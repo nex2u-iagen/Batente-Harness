@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Limite de tentativas por IP (login e registro) — item 23 da auditoria 2.0. | sha256:ca12a4d9
+# TRACE: 008-alta-coesao-baixo-acoplamento | Limite de tentativas por IP (login e registro) — item 23 da auditoria 2.0. | sha256:6ab8b238
 """Limite de tentativas por IP (login e registro) — item 23 da auditoria 2.0.
 
 Contador em ``django.core.cache`` (LocMem no padrão; Redis se configurado) —
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 
+from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpRequest
 
@@ -23,12 +24,37 @@ LIMITES: dict[str, tuple[int, int]] = {
 }
 
 
+def _proxies_confiaveis() -> frozenset[str]:
+    """IPs de proxy confiável (``settings.THROTTLE_PROXY_IPS``).
+
+    Vazio (padrão): o ``X-Forwarded-For`` é ignorado — um cliente pode forjar
+    o header e burlar o throttle (#17). Em produção atrás de proxy, declare os
+    IPs em ``THROTTLE_PROXY_IPS`` (``.env``).
+    """
+    return frozenset(getattr(settings, "THROTTLE_PROXY_IPS", ()) or ())
+
+
 def ip_do_request(request: HttpRequest) -> str:
-    """IP do cliente para a chave do throttle (REMOTE_ADDR; proxy via XFF)."""
+    """IP do cliente para a chave do throttle.
+
+    Por padrão usa ``REMOTE_ADDR``: confiar em ``X-Forwarded-For`` sem proxy
+    confiável deixa o cliente renovar o próprio IP a cada request e burlar o
+    lockout (#17). Com ``THROTTLE_PROXY_IPS`` configurado, o XFF é aceito
+    apenas quando o request veio de um proxy da lista, e o IP cliente é o
+    primeiro hop à direita que não seja proxy confiável (XFF é
+    client-controlled até o último proxy).
+    """
+    remoto = request.META.get("REMOTE_ADDR", "desconhecido")
     xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "desconhecido")
+    proxies = _proxies_confiaveis()
+    if xff and remoto in proxies:
+        # Da direita para a esquerda: o último hop é o mais confiável
+        # (anexado pelo proxy que vemos); proxies confiáveis anteriores
+        # também são descartados.
+        for candidato in reversed([p.strip() for p in xff.split(",") if p.strip()]):
+            if candidato not in proxies:
+                return candidato
+    return remoto
 
 
 def _chave(namespace: str, ip: str) -> str:

@@ -269,6 +269,11 @@ EGRESS_ALLOWED_DOMAINS = env.list(
     default=["api.openai.com", "api.anthropic.com", "pypi.org", "files.pythonhosted.org"],
 )
 
+# IPs de proxy reverso confiáveis para o throttle de login/registro (#17).
+# Vazio (padrão): X-Forwarded-For é ignorado e o IP é o REMOTE_ADDR — sem proxy
+# declarado, um cliente não consegue forjar o header e trocar de "IP".
+THROTTLE_PROXY_IPS = env.list("THROTTLE_PROXY_IPS", default=[])
+
 # Configuração do Vault (opcional: quando vazio, chaves lidas diretamente do .env)
 VAULT_MODE = env("VAULT_MODE", default="")
 # Adaptador HashiCorp (KV v2): obrigatorios quando VAULT_MODE=hashicorp.
@@ -280,7 +285,7 @@ VAULT_MOUNT = env("VAULT_MOUNT", default="secret")
 HARNESS_DEFAULT_PROVIDER = env("HARNESS_DEFAULT_PROVIDER", default="openai")
 HARNESS_DEFAULT_MODEL = env("HARNESS_DEFAULT_MODEL", default="gpt-4o-mini")
 # Versão da imagem/build do Harness Base PME (exibida no sidebar e nas tags Docker).
-HARNESS_VERSION = env("HARNESS_VERSION", default="1.2.2")
+HARNESS_VERSION = env("HARNESS_VERSION", default="1.2.3")
 
 # Configuração do app de RAG (banco único EpochDB, feature 009)
 # Opt-in explícito (T140): sem RAG_HABILITADO=True o chat recusa recuperar

@@ -1281,7 +1281,7 @@ wheels = [
 
 [[package]]
 name = "harness-base-pme"
-version = "1.2.2"
+version = "1.2.3"
 source = { virtual = "." }
 dependencies = [
     { name = "a2a-sdk" },

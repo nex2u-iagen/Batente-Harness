@@ -33,8 +33,8 @@ cp .env.example .env
 $EDITOR .env
 
 # 1) build da imagem com a tag do release
-HARNESS_VERSION=1.2.2 docker compose build app
-# A tag da imagem é sempre harness-base-pme:<HARNESS_VERSION> (ex.: 1.2.2).
+HARNESS_VERSION=1.2.3 docker compose build app
+# A tag da imagem é sempre harness-base-pme:<HARNESS_VERSION> (ex.: 1.2.3).
 # O nome da imagem já carrega a versão: nunca usar :latest em produção.
 
 # 2) banco + janela de migrations (serviço one-shot, antes de qualquer tráfego)
@@ -45,7 +45,7 @@ docker compose run --rm migrate
 docker compose up -d app celery celery-beat
 
 # 4) verificação
-curl -s http://127.0.0.1:8000/health/   # {"status":"ok","versao":"1.2.2",...}
+curl -s http://127.0.0.1:8000/health/   # {"status":"ok","versao":"1.2.3",...}
 ```
 
 Regras que evitam susto em produção:
@@ -71,9 +71,9 @@ A imagem do Harness Base PME deve sempre ser publicada com uma tag de versão se
 | Item | Regra |
 |------|-------|
 | Nome da imagem | `harness-base-pme` |
-| Tag | `harness-base-pme:<MAJOR>.<MINOR>.<PATCH>` (ex.: `harness-base-pme:1.2.2`) |
+| Tag | `harness-base-pme:<MAJOR>.<MINOR>.<PATCH>` (ex.: `harness-base-pme:1.2.3`) |
 | Fonte da versão | `version` do `pyproject.toml` = `HARNESS_VERSION` no `.env` = tag `vX.Y.Z` do git |
-| Como construir | `HARNESS_VERSION=1.2.2 docker compose build app` |
+| Como construir | `HARNESS_VERSION=1.2.3 docker compose build app` |
 | Onde aparece | Sidebar da UI (`v{{ site_versao }}`), endpoint `GET /health/` (`"versao"`), e tag da imagem no Docker Compose |
 
 > Nunca use `:latest` em produção. O rollback por tag (T198) só é confiável se cada imagem tem uma tag única e imutável.
@@ -386,7 +386,7 @@ GitHub Releases
 │   ├── harness-setup.exe          # Instalador Windows (GUI)
 │   ├── harness-setup.exe.sha256   # Checksum
 │   └── install.sh                 # One-liner Linux/macOS
-└── v1.2.2
+└── v1.2.3
     └── ...
 ```
 

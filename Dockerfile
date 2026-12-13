@@ -1,7 +1,7 @@
 # Harness Base PME - Dockerfile
 # Multi-stage build para produção
 #
-# Build:   DOCKER_BUILDKIT=1 docker build -t harness-base-pme:1.2.2 .
+# Build:   DOCKER_BUILDKIT=1 docker build -t harness-base-pme:1.2.3 .
 # Produção: cp .env.producao .env && edite os segredos antes de subir.
 
 # ── Stage 1: Builder ──────────────────────────────────────────────

@@ -6,6 +6,24 @@ O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-13
+
+Correção de segurança sobre a 1.2.2.
+
+### Security
+- **#17 / PR #27**: o throttle de login/registro confiava no primeiro hop do
+  `X-Forwarded-For`; o cliente forjava o header a cada tentativa e nunca sofria
+  lockout (`permissoes/throttle.py`). Sem proxy declarado, o IP agora é o
+  `REMOTE_ADDR`. Com `THROTTLE_PROXY_IPS`, o XFF só é aceito quando o request veio
+  de um proxy da lista, e o cliente é o primeiro hop à direita que não seja proxy
+  confiável (o XFF é controlado pelo cliente até o último proxy).
+
+### Changed
+- `THROTTLE_PROXY_IPS` deixou de ser lido de `os.environ` no import e passou a ser
+  `settings.THROTTLE_PROXY_IPS` (`env.list`), com exemplo em `.env.example` e
+  `.env.producao`. Os testes usam `override_settings` em vez de mutar
+  `__globals__`, e um caso novo cobre proxy remoto fora da lista.
+
 ## [1.2.2] - 2026-12-13
 
 Correção de segurança sobre a 1.2.1.
