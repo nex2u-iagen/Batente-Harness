@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Pipeline de indexacao do app RAG. | sha256:11306c92
+# TRACE: 008-alta-coesao-baixo-acoplamento | Pipeline de indexacao do app RAG. | sha256:dc0de814
 """Pipeline de indexacao do app RAG.
 
 Orquestra a ingestao completa de um documento: leitura -> chunks ->
@@ -14,7 +14,7 @@ import uuid
 from rag import chunks as modulo_chunks
 from rag import config as rag_config
 from rag import embeddings, leitura
-from rag.backend_vetorial import apagar_por_escopo, inserir_chunks
+from rag.backend_vetorial import apagar_por_documento, inserir_chunks
 from rag.models import RagChunk, RagDocumento, TenantRagConfig
 
 logger = logging.getLogger(__name__)
@@ -121,10 +121,15 @@ def indexar_documento(
         department_id = str(department.id)
         agent_template_id = str(agent_template.id) if agent_template else None
 
-        # Re-indexacao limpa: apaga apenas o indice da camada correspondente.
-        apagar_por_escopo(
+        # Re-indexação limpa POR DOCUMENTO (issue #22): apaga só os chunks
+        # deste document_name na camada, preservando os demais documentos.
+        # Antes apagava a camada inteira — cada upload destruído os
+        # documentos anteriores do mesmo escopo, com o Postgres mantendo
+        # o status INDEXED de todos (índice e banco divergiam).
+        apagar_por_documento(
             tenant_id=tenant_id,
             escopo=escopo,
+            document_name=documento.document_name,
             department_id=department_id,
             agent_template_id=agent_template_id,
         )

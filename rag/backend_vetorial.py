@@ -22,6 +22,7 @@ MEMBROS: tuple[str, ...] = (
     "consultar_vetores",
     "consultar_vetores_escopos",
     "apagar_por_escopo",
+    "apagar_por_documento",
     "apagar_por_departamento",
     "listar_chunks_departamento",
     "obter_cliente",
@@ -37,6 +38,7 @@ class BaseVetorial(Protocol):
     def consultar_vetores(*args, **kwargs) -> list[dict]: ...
     def consultar_vetores_escopos(*args, **kwargs) -> list[dict]: ...
     def apagar_por_escopo(*args, **kwargs) -> int: ...
+    def apagar_por_documento(*args, **kwargs) -> int: ...
     def apagar_por_departamento(*args, **kwargs) -> int: ...
     def listar_chunks_departamento(*args, **kwargs) -> list[dict]: ...
     def obter_cliente(*args, **kwargs): ...
@@ -114,6 +116,24 @@ def apagar_por_escopo(
     return _fachada.apagar_por_escopo(
         tenant_id=tenant_id,
         escopo=escopo,
+        department_id=department_id,
+        agent_template_id=agent_template_id,
+    )
+
+
+def apagar_por_documento(
+    *,
+    tenant_id: str,
+    escopo: str,
+    document_name: str,
+    department_id: str | None = None,
+    agent_template_id: str | None = None,
+) -> int:
+    """Apaga os chunks de um documento no índice (sem tocar nos demais)."""
+    return _fachada.apagar_por_documento(
+        tenant_id=tenant_id,
+        escopo=escopo,
+        document_name=document_name,
         department_id=department_id,
         agent_template_id=agent_template_id,
     )
