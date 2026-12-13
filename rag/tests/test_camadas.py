@@ -325,7 +325,6 @@ def test_pipeline_reindexacao_preserva_outros_documentos_da_camada(ambiente_veto
     só tinha o último documento.
     """
     import rag.pipeline as mod_pipeline
-    from rag.backend_vetorial import consultar_vetores
 
     monkeypatch.setattr(
         "rag.pipeline.leitura.ler_arquivo", lambda caminho: "conteudo do documento" * 10
