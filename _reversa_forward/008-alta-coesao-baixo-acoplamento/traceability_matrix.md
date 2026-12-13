@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **725** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **726** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -1013,3 +1013,7 @@
 ## Cobertura Completa (sync automático)
 
 | `permissoes/tests/test_throttle_ip.py` | Testes do IP usado na chave do throttle (issue #17: bypass via XFF). | — | — | Não | — |
+
+## Cobertura Completa (sync automático)
+
+| `agente_runtime/grafo/output_filter.py` | Output filter de defesa em profundidade para injeção indireta via RAG. | — | — | Não | — |
