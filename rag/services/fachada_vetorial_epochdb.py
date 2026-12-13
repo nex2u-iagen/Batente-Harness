@@ -358,6 +358,16 @@ def apagar_por_documento(
             continue
         repo.apagar(str(memoria.id))
         apagados += 1
+    if apagados == 0:
+        logger.warning(
+            "apagar_por_documento: nenhum chunk encontrado para apagar | "
+            "tenant=%s escopo=%s document_name=%s department_id=%s agent_template_id=%s",
+            tenant_id,
+            escopo,
+            document_name,
+            department_id,
+            agent_template_id,
+        )
     return apagados
 
 
