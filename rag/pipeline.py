@@ -121,19 +121,6 @@ def indexar_documento(
         department_id = str(department.id)
         agent_template_id = str(agent_template.id) if agent_template else None
 
-        # Re-indexação limpa POR DOCUMENTO (issue #22): apaga só os chunks
-        # deste document_name na camada, preservando os demais documentos.
-        # Antes apagava a camada inteira — cada upload destruído os
-        # documentos anteriores do mesmo escopo, com o Postgres mantendo
-        # o status INDEXED de todos (índice e banco divergiam).
-        apagar_por_documento(
-            tenant_id=tenant_id,
-            escopo=escopo,
-            document_name=documento.document_name,
-            department_id=department_id,
-            agent_template_id=agent_template_id,
-        )
-
         vetores = embeddings.gerar_embeddings(documentos, tenant=tenant)
         chunks_db = []
         for fatia, vetor in zip(fatias, vetores, strict=False):
@@ -171,6 +158,25 @@ def indexar_documento(
             agent_template_id=agent_template_id,
             chunks=chunks_db,
             tenant=tenant,
+        )
+
+        # Re-indexação limpa POR DOCUMENTO (issue #22): apaga só os chunks
+        # deste document_name na camada, preservando os demais documentos.
+        # A apagação ocorre APÓS a inserção bem-sucedida dos novos chunks e
+        # preserva os chroma_ids recém-inseridos (excluir_chroma_ids), para
+        # garantir atomicidade: se a inserção falhar, a excecao sobe para o
+        # except de indexar_documento, o documento fica FAILED no Postgres,
+        # mas os chunks antigos permanecem no indice vetorial.
+        # Antes (issue #22): apagava a camada inteira com apagar_por_escopo,
+        # destruindo documentos anteriores do mesmo escopo.
+        novos_chroma_ids = [str(chunk["chroma_id"]) for chunk in chunks_db]
+        apagar_por_documento(
+            tenant_id=tenant_id,
+            escopo=escopo,
+            document_name=documento.document_name,
+            department_id=department_id,
+            agent_template_id=agent_template_id,
+            excluir_chroma_ids=novos_chroma_ids,
         )
 
         # Grafo (feature 009): sem etapa separada — as triplas do documento

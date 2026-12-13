@@ -324,6 +324,7 @@ def apagar_por_documento(
     document_name: str,
     department_id: str | None = None,
     agent_template_id: str | None = None,
+    excluir_chroma_ids: list[str] | None = None,
 ) -> int:
     """Remove do índice os chunks de UM documento da camada (issue #22).
 
@@ -331,6 +332,11 @@ def apagar_por_documento(
     indexar um documento novo não destrói os demais da mesma camada —
     comportamento anterior, que apagava a camada inteira e deixava o
     Postgres marcando todos os documentos como ``INDEXED``.
+
+    Quando ``excluir_chroma_ids`` é informado, os chunks cujos ``chroma_id``
+    estejam na lista são preservados (usado na re-indexação para não apagar
+    os chunks que acabaram de ser inseridos, garantindo atomicidade: se a
+    inserção falhar, os antigos permanecem intactos).
     """
     if not document_name:
         raise ValueError("document_name é obrigatório para apagar por documento")
@@ -344,8 +350,12 @@ def apagar_por_documento(
         }
     )
     filtros["document_name"] = document_name
+    excluidos = set(excluir_chroma_ids or [])
     apagados = 0
     for memoria in _listar(repo, tenant_id=tenant_id, namespace=namespace, filtros=filtros):
+        chroma_id = str((memoria.metadata or {}).get("chroma_id") or memoria.id)
+        if chroma_id in excluidos:
+            continue
         repo.apagar(str(memoria.id))
         apagados += 1
     return apagados

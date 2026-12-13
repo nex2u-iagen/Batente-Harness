@@ -128,14 +128,20 @@ def apagar_por_documento(
     document_name: str,
     department_id: str | None = None,
     agent_template_id: str | None = None,
+    excluir_chroma_ids: list[str] | None = None,
 ) -> int:
-    """Apaga os chunks de um documento no índice (sem tocar nos demais)."""
+    """Apaga os chunks de um documento no índice (sem tocar nos demais).
+
+    Quando ``excluir_chroma_ids`` é informado, os chunks cujos ``chroma_id``
+    estejam na lista são preservados (garantia de atomicidade na re-indexação).
+    """
     return _fachada.apagar_por_documento(
         tenant_id=tenant_id,
         escopo=escopo,
         document_name=document_name,
         department_id=department_id,
         agent_template_id=agent_template_id,
+        excluir_chroma_ids=excluir_chroma_ids,
     )
 
 
