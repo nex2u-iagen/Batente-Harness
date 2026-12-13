@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Pipeline de indexacao do app RAG. | sha256:11306c92
+# TRACE: 008-alta-coesao-baixo-acoplamento | Pipeline de indexacao do app RAG. | sha256:9ecf9bee
 """Pipeline de indexacao do app RAG.
 
 Orquestra a ingestao completa de um documento: leitura -> chunks ->
