@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | VerificacaoProativaNode: verificação proativa entre turnos do loop ReAct. | sha256:1cc0fe2f
+# TRACE: 008-alta-coesao-baixo-acoplamento | VerificacaoProativaNode: verificação proativa entre turnos do loop ReAct. | sha256:1531fb8d
 # TRACE: 008-alta-coesao-baixo-acoplamento | VerificacaoProativaNode: verificação proativa entre turnos do ReAct | sha256:placeholder
 """VerificacaoProativaNode: verificação proativa entre turnos do loop ReAct.
 
@@ -15,6 +15,7 @@ import logging
 from typing import Any
 
 from agente_runtime.grafo.nodes.base import BaseNode
+from agente_runtime.grafo.output_filter import verificar_saida_llm
 from agente_runtime.grafo.react_loop_helpers import (
     EstadoReact,
     _adicionar_step,
@@ -114,6 +115,31 @@ class VerificacaoProativaNode(BaseNode):
                 )
 
         _salvar_live_status(session_id, live)
+
+        # Output filter: verifica se a resposta final do LLM contém padrões
+        # de comprometimento por injeção indireta (issue #24). Se detectado,
+        # bloqueia a entrega e injeta um turno de correção.
+        if not tem_tools:
+            conteudo_final = str(getattr(ultima, "content", ""))
+            seguro, motivos_saida = verificar_saida_llm(conteudo_final)
+            if not seguro:
+                _adicionar_step(
+                    live,
+                    "verificacao_proativa",
+                    "Output filter: resposta bloqueada por possível injeção "
+                    f"indireta ({len(motivos_saida)} padrão(s))",
+                    phase="verificacao_proativa",
+                    tipo="output_filter",
+                    resultado="bloqueado",
+                    motivo=", ".join(motivos_saida),
+                )
+                _salvar_live_status(session_id, live)
+                return {
+                    "status": "RUNNING",
+                    "verificacao_proativa_falhas": falhas + 1,
+                    "output_filter_bloqueado": True,
+                    "output_filter_motivos": motivos_saida,
+                }
 
         # Se houve falhas e ainda há ciclos, o feedback já foi injetado no
         # state_data pelo servico.verificar_artefato. O agente vai reprocessar
