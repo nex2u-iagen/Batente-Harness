@@ -125,7 +125,7 @@ def delimitar_conteudo_nao_confiavel(
 
     # Sanitiza o rotulo de origem (controlado pelo usuario em anexos, por exemplo)
     # para impedir injecao via cabecalho do envelope.
-    rotulo = re.sub(r"[^a-z0-9_-]", "", origem.lower()) or "fonte"
+    rotulo = re.sub(r"[^a-zA-Z0-9_-]", "", origem) or "fonte"
 
     # Truncamento com sinalização no rodapé.
     nota_truncamento = ""
