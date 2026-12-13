@@ -301,6 +301,20 @@ def nova_sessao(request):
         scoped_templates(request),
         pk=template_id,
     )
+
+    # Guardrails de input: a primeira mensagem vale exatamente como as
+    # demais (sem isso, o ataque de estreia pula o guardrail de injection).
+    if mensagem:
+        lista_anexos: list = []
+        validacao = validar_input_completo(mensagem, lista_anexos)
+        if not validacao.valido:
+            from django.contrib import messages as dj_messages
+
+            for motivo in validacao.motivos:
+                dj_messages.error(request, motivo)
+            return redirect("interface_no_code:chat_agente")
+        mensagem = validacao.texto_limpo
+
     # max_turns e o teto absoluto de seguranca da sessao (default 600).
     # Nao eh mais o orçamento por input: esse controle virou o aviso
     # nao-bloqueante limite_aviso_turnos (configuravel pelo admin no template).

@@ -52,8 +52,8 @@ def neutralizar_delimitadores(texto: str) -> str:
     texto do usuário/conteúdo é reescrita para neutralizar o fechamento
     antecipado ou abertura de bloco forjado, incluindo todo o conteúdo da marca.
     """
-    texto = re.sub(r"<<<\s*FONTE\b[^>]*>>>", "<<<FONTE_FORJADO>>>", texto)
-    texto = re.sub(r"<<<\s*FIM\b[^>]*>>>", "<<<FIM_FORJADO>>>", texto)
+    texto = re.sub(r"<<<\s*FONTE\b[^>]*>>>", "<<<FONTE_FORJADO>>>", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"<<<\s*FIM\b[^>]*>>>", "<<<FIM_FORJADO>>>", texto, flags=re.IGNORECASE)
     return texto
 
 
@@ -123,6 +123,10 @@ def delimitar_conteudo_nao_confiavel(
     # Neutraliza delimitadores forjados dentro do conteúdo antes de envolver.
     texto_seguro = neutralizar_delimitadores(texto)
 
+    # Sanitiza o rotulo de origem (controlado pelo usuario em anexos, por exemplo)
+    # para impedir injecao via cabecalho do envelope.
+    rotulo = re.sub(r"[^a-z0-9_-]", "", origem.lower()) or "fonte"
+
     # Truncamento com sinalização no rodapé.
     nota_truncamento = ""
     if limite is not None and len(texto_seguro) > limite:
@@ -132,7 +136,7 @@ def delimitar_conteudo_nao_confiavel(
     id_conteudo = calcular_id_conteudo(texto_seguro)
 
     bloco = (
-        f'{_MARCADOR_FONTE} nome="{origem}" id="{id_conteudo}">>>\n'
+        f'{_MARCADOR_FONTE} nome="{rotulo}" id="{id_conteudo}">>>\n'
         f"{texto_seguro}"
         f"{nota_truncamento}\n"
         f'{_MARCADOR_FIM} id="{id_conteudo}">>>'
