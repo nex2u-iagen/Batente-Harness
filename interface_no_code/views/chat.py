@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `chat_agente`, `nova_sessao`, `retry_sessao`, `encerrar_sessao`, `chat_status_ajax` | sha256:0c0088d8
+# TRACE: 008-alta-coesao-baixo-acoplamento | `chat_agente`, `nova_sessao`, `retry_sessao`, `encerrar_sessao`, `chat_status_ajax` | sha256:f842cc5c
 """Views de chat com agentes.
 
 Este módulo contém views para o chat com agentes: criação de sessões,
@@ -9,6 +9,7 @@ Responsabilidade: Interface de chat, gerenciamento de sessões, anexos.
 from __future__ import annotations
 
 import logging
+import re
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -110,7 +111,22 @@ def chat_agente(request, session_id=None):
                         f"[Arquivo: {anexo.name}] (conteúdo bloqueado por políticas de segurança)"
                     )
                     continue
-                partes.append(f"[Arquivo: {anexo.name}]\n{conteudo_limpo[:8000]}")
+                # O conteúdo do anexo é dado não confiável: entra no prompt
+                # dentro do envelope de isolamento (mesmo tratamento de RAG,
+                # memória e tools — issues #20/#21).
+                from agente_runtime.grafo.isolar_conteudo import delimitar_conteudo_nao_confiavel
+
+                # Sanitiza o rotulo de origem (nome do arquivo eh controlado pelo
+                # usuario e pode conter caracteres que quebram o envelope).
+                origem_segura = re.sub(r"[^a-z0-9_-]", "", f"anexo {anexo.name}".lower()) or "anexo"
+
+                partes.append(
+                    delimitar_conteudo_nao_confiavel(
+                        f"[Arquivo: {anexo.name}]\n{conteudo_limpo[:8000]}",
+                        origem_segura,
+                        limite=8500,
+                    )
+                )
             except Exception:
                 partes.append(f"[Arquivo: {anexo.name}] (falha ao ler)")
             finally:
