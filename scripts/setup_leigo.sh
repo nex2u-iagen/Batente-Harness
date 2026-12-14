@@ -247,14 +247,20 @@ if [ "$PERFIL" = "producao" ]; then
   fi
 
   echo
+  # Segredo não se exibe — nem os primeiros caracteres. Prefixo de chave é
+  # chave: quem lê o terminal (ou um log de sessão gravado) ganha material
+  # para ataque. O resumo informa apenas se o campo foi preenchido.
+  segredo_definido() {
+    grep -qE "^$1=.+" .env && echo "definido (valor não exibido)" || echo "vazio"
+  }
   echo "════════════════════════════════════════════════════════════════"
   echo "  Resumo dos campos preenchidos:"
-  echo "  - DJANGO_SECRET_KEY: $(grep -E '^DJANGO_SECRET_KEY=' .env | cut -d= -f2- | cut -c1-20)..."
+  echo "  - DJANGO_SECRET_KEY: $(segredo_definido DJANGO_SECRET_KEY)"
   echo "  - ALLOWED_HOSTS:     $(grep -E '^ALLOWED_HOSTS=' .env | cut -d= -f2-)"
-  echo "  - POSTGRES_PASSWORD: $(grep -E '^POSTGRES_PASSWORD=' .env | cut -d= -f2- | cut -c1-8)..."
+  echo "  - POSTGRES_PASSWORD: $(segredo_definido POSTGRES_PASSWORD)"
   echo "  - VAULT_ADDR:        $(grep -E '^VAULT_ADDR=' .env | cut -d= -f2-)"
-  echo "  - VAULT_TOKEN:       $(grep -E '^VAULT_TOKEN=' .env | cut -d= -f2- | cut -c1-4)..."
-  echo "  - E2B_API_KEY:       $(grep -E '^E2B_API_KEY=' .env | cut -d= -f2- | cut -c1-4)..."
+  echo "  - VAULT_TOKEN:       $(segredo_definido VAULT_TOKEN)"
+  echo "  - E2B_API_KEY:       $(segredo_definido E2B_API_KEY)"
   echo "════════════════════════════════════════════════════════════════"
   echo
   read -r -p "Pressione Enter para validar e continuar com a infraestrutura... "
