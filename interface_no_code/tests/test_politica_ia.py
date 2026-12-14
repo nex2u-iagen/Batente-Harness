@@ -184,9 +184,8 @@ def test_constantes_nao_vazias():
 @pytest.mark.django_db
 def test_publicar_recusa_micro_vm_indisponivel(db, settings):
     """Publicar exigindo micro-VM sem provedor microVM é recusado (fail-closed)."""
-    from multi_tenant.models import Tenant
-
     from interface_no_code.services.politica_ia import publicar
+    from multi_tenant.models import Tenant
 
     tenant = Tenant.objects.create(name="Empresa Isolamento", active_plan_status="ACTIVE")
     politica = PoliticaIA.objects.create(tenant=tenant, versao=1, micro_vm_obrigatorio=True)
@@ -201,9 +200,8 @@ def test_publicar_recusa_micro_vm_indisponivel(db, settings):
 
 @pytest.mark.django_db
 def test_publicar_libera_quando_nao_exige_isolamento(db, settings):
-    from multi_tenant.models import Tenant
-
     from interface_no_code.services.politica_ia import publicar
+    from multi_tenant.models import Tenant
 
     settings.SANDBOX_PROVIDER = "provedor-inexistente"
     tenant = Tenant.objects.create(name="Empresa Sem Isolamento", active_plan_status="ACTIVE")
