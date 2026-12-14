@@ -227,7 +227,7 @@ class ToolBus:
             name=spec.nome,
             description=spec.descricao,
             args_schema=spec.esquema,
-            metadata={"tool_category": spec.categoria},
+            metadata={"tool_category": spec.categoria, "tool_risco": spec.risco},
         )
 
     # -- execução -----------------------------------------------------------

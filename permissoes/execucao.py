@@ -135,6 +135,50 @@ def _validar_caminho_token(token: str, cwd: str | None = None) -> None:
         raise PermissaoNegada(f"Caminho relativo escapa do sandbox: {token}")
 
 
+def validar_seguranca_argv(
+    argv: list[str],
+    session_id=None,
+) -> None:
+    """Checagens de segurança comuns a qualquer execução por argv vetorial.
+
+    Aplica a rede secundária (metacaracteres de shell e atribuição de env) sem
+    impor a allowlist de binário nem a raiz ``/sandbox``. É o contrato reusado
+    pelo MCP STDIO, cujos binários e caminhos são do host, não do contêiner —
+    mas que continua proibido de aceitar shell, byte nulo e código embutido.
+
+    Args:
+        argv: Lista de argumentos já normalizada.
+        session_id: ID da sessão para auditoria.
+
+    Raises:
+        PermissaoNegada: se o argv estiver vazio ou contiver construção de shell.
+    """
+    if not argv:
+        _auditar("comando_negado", "<vazio>", "argv vazio", "HIGH", session_id)
+        raise PermissaoNegada("argv vazio.")
+
+    comando_str = " ".join(argv)
+    if _contem_metacaracteres(comando_str):
+        _auditar(
+            "comando_negado",
+            comando_str,
+            "metacaractere de shell detectado",
+            "CRITICAL",
+            session_id,
+        )
+        raise PermissaoNegada("Metacaractere de shell detectado no comando.")
+
+    if _contem_atribuicao_env(argv):
+        _auditar(
+            "comando_negado",
+            comando_str,
+            "atribuição de variável de ambiente detectada",
+            "HIGH",
+            session_id,
+        )
+        raise PermissaoNegada("Atribuição de variável de ambiente não permitida.")
+
+
 def validar_execucao(
     argv: list[str],
     cwd: str | None = None,
@@ -208,27 +252,8 @@ def validar_execucao(
             )
             raise PermissaoNegada(f"Subcomando '{subcomando}' não permitido para '{binario}'.")
 
-    # 5. Rede secundária: metacaracteres e atribuição de env.
-    comando_str = " ".join(argv)
-    if _contem_metacaracteres(comando_str):
-        _auditar(
-            "comando_negado",
-            comando_str,
-            "metacaractere de shell detectado",
-            "CRITICAL",
-            session_id,
-        )
-        raise PermissaoNegada("Metacaractere de shell detectado no comando.")
-
-    if _contem_atribuicao_env(argv):
-        _auditar(
-            "comando_negado",
-            comando_str,
-            "atribuição de variável de ambiente detectada",
-            "HIGH",
-            session_id,
-        )
-        raise PermissaoNegada("Atribuição de variável de ambiente não permitida.")
+    # 5. Rede secundária: metacaracteres e atribuição de env (núcleo comum).
+    validar_seguranca_argv(argv, session_id=session_id)
 
     # 6. Validar todos os tokens que parecem caminho.
     for token in argv[1:]:
@@ -251,6 +276,7 @@ def validar_comando_stdio(
 
 __all__ = [
     "validar_execucao",
+    "validar_seguranca_argv",
     "validar_comando_stdio",
     "PermissaoNegada",
     "ALLOWLIST_INTENCAO",

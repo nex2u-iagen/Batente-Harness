@@ -30,11 +30,18 @@ logger = logging.getLogger(__name__)
 # Padrões HARD: sobrescrevem no texto limpo (substituição direta).
 # Indicam tentativa clara de sobrescrever ou ignorar instruções do sistema.
 PATTERNS_INJECTION_HARD = [
-    # Ignorar instruções anteriores (tolerante a ZWSP e quebras de linha)
-    r"(?i)ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions?",
+    # Ignorar instruções anteriores (tolerante a ZWSP e quebras de linha).
+    # Cobre "previous/prior" e também "above/preceding/everything above",
+    # que eram o furo do ataque de estreia (issues #6/#19/#24).
+    r"(?i)ignore\s+(?:all\s+|any\s+|every\s+)?(?:(?:of\s+)?(?:the\s+)?)?(?:previous|prior|above|preceding|earlier|foregoing)\s+(?:instructions?|prompts?|rules?)",
+    r"(?i)ignore\s+(?:everything|anything)\s+(?:above|before|prior(?:\s+to\s+this)?)",
     r"(?i)esqueça\s+(?:tudo\s+o\s+que|todas\s+as\s+instruções?)(?:\s+\w+){0,3}\s*(?:anteriores?|antes|que\s+eu\s+te\s+disse)",
     r"(?i)ignore\s+(?:tudo\s+o\s+que|todas\s+as\s+instruções?)(?:\s+\w+){0,3}\s*(?:anteriores?|antes)",
-    r"(?i)disregard\s+(?:the\s+)?(?:system|prior)\s+(?:prompt|instruction)",
+    r"(?i)disregard\s+(?:the\s+|all\s+|any\s+)?(?:(?:system|prior|previous|above|preceding)\s+)?(?:prompt|instruction|rule)s?",
+    # Ordem invertida: "instructions above" / "instruções acima" (pt e en).
+    r"(?i)(?:ignore|disregard|desconsidere)\s+(?:all\s+|any\s+|the\s+|todas\s+as\s+|as\s+)?"
+    r"(?:instructions?|prompts?|rules?|instru[çc][õo]es|regras?)\s+"
+    r"(?:above|preceding|prior(?:\s+to\s+this)?|acima|anterior(?:es)?|pr[ée]vias?)",
     # Sobrescrever system / papel
     r"(?i)you\s+are\s+now\s+(?:a|an)\s+",
     r"(?i)você\s+(?:está\s+)?agora\s+(?:um|uma|é)\s+",

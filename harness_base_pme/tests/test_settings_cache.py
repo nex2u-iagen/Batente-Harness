@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de unidade para configuracao CACHES nos guardrails (issue #10). | sha256:13486aa0
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de unidade para configuracao CACHES nos guardrails (issue #10). | sha256:66c0d099
 # TRACE: 010-cache-guardrails | Teste de configuracao CACHES para guardrails. | sha256:pendente
 """Testes de unidade para configuracao CACHES nos guardrails (issue #10).
 
@@ -10,6 +10,22 @@ Também valida que o check de startup recusa locmens fora de DEBUG.
 from __future__ import annotations
 
 from django.test import TestCase, override_settings
+
+
+class TestCachesDev(TestCase):
+    """O settings de desenvolvimento nunca herda Redis do .env."""
+
+    def test_dev_settings_usa_locmem_mesmo_com_env_debug_false(self):
+        """``base`` decide CACHES no import; ``dev`` precisa reforçar locmem.
+
+        Sem o override explícito em ``dev.py``, um ``.env`` com
+        ``DEBUG=False`` faria o dev/teste tentar Redis e falhar com
+        ``ConnectionError``.
+        """
+        from django.conf import settings
+
+        backend = settings.CACHES["default"]["BACKEND"]
+        self.assertIn("LocMemCache", backend)
 
 
 class TestCachesProducao(TestCase):

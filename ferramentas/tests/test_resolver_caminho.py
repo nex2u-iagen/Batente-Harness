@@ -1,13 +1,24 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de resolver_caminho contra RaizAutorizada: caminho válido, traversal, symlink, isolamento. | sha256:dc26b418
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes de resolver_caminho contra RaizAutorizada: caminho válido, traversal, symlink, isolamento. | sha256:ce78c5e1
 """Testes de resolver_caminho contra RaizAutorizada: caminho válido, traversal, symlink, isolamento."""
 
 import uuid
+from pathlib import Path
 
 import pytest
 from django.contrib.auth.models import User
 
 from ferramentas.models import RaizAutorizada
 from multi_tenant.models import Tenant
+
+
+@pytest.fixture(autouse=True)
+def _sandbox_isolada(tmp_path_factory, settings):
+    """Sandbox do tenant em tmp_path: os testes não dependem de data/sandbox.
+
+    Fica num diretório *irmão* de ``tmp_path`` para que "caiu na sandbox" e
+    "caiu na raiz autorizada do outro tenant" sejam verificáveis por caminho.
+    """
+    settings.SANDBOX_BASE = tmp_path_factory.mktemp("sandbox")
 
 
 def _criar_raiz(tmp_path, tenant_id, modo="leitura_escrita", ativo=True, caminho=None):
@@ -57,32 +68,29 @@ def test_resolver_caminho_caminho_absoluto_fora_da_raiz_bloqueado(tmp_path):
 
 @pytest.mark.django_db
 def test_resolver_caminho_isolamento_multi_tenant(tmp_path):
-    """Tenant A não deve resolver caminhos na raiz do tenant B."""
+    """Tenant B não alcança a raiz autorizada do tenant A."""
     raiz_a = _criar_raiz(tmp_path, uuid.uuid4())
-    # Tenant B sem raiz autorizada: isolamento deve bloquear mesmo que o
-    # diretório tmp_path exista no filesystem.
+    # Tenant B sem raiz autorizada: a resolução fica na sandbox dele.
     tenant_b = Tenant.objects.create(name="Tenant B sem raiz", active_plan_status="ACTIVE")
-    from ferramentas.caminhos import CaminhoBloqueado, resolver_caminho
+    from ferramentas.caminhos import raiz_sandbox, resolver_caminho
 
-    # Tentativa de tenant A usar caminho da raiz do tenant B (outro tenant_id)
-    with pytest.raises(CaminhoBloqueado):
-        resolver_caminho(
-            "arquivo.txt",
-            {"tenant_id": str(tenant_b.id)},
-        )
+    resolvido = resolver_caminho("arquivo.txt", {"tenant_id": str(tenant_b.id)})
 
-    # Mesmo com tmp_path existente, tenant B não tem raiz autorizada
+    assert not resolvido.is_relative_to(Path(raiz_a.caminho_absoluto))
+    assert resolvido.is_relative_to(raiz_sandbox(tenant_b.id).resolve())
     assert not RaizAutorizada.objects.filter(tenant_id=tenant_b.id, ativo=True).exists()
 
 
 @pytest.mark.django_db
-def test_resolver_caminho_raiz_inativa_bloqueado(tmp_path):
-    """Raiz inativa deve ser bloqueada."""
+def test_resolver_caminho_raiz_inativa_nao_autoriza(tmp_path):
+    """Raiz inativa não autoriza: a resolução cai na sandbox do tenant."""
     raiz = _criar_raiz(tmp_path, uuid.uuid4(), ativo=False)
-    from ferramentas.caminhos import CaminhoBloqueado, resolver_caminho
+    from ferramentas.caminhos import raiz_sandbox, resolver_caminho
 
-    with pytest.raises(CaminhoBloqueado):
-        resolver_caminho("arquivo.txt", {"tenant_id": str(raiz.tenant_id)})
+    resolvido = resolver_caminho("arquivo.txt", {"tenant_id": str(raiz.tenant_id)})
+
+    assert not resolvido.is_relative_to(Path(raiz.caminho_absoluto))
+    assert resolvido.is_relative_to(raiz_sandbox(raiz.tenant_id).resolve())
 
 
 @pytest.mark.django_db

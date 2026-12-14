@@ -25,9 +25,10 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from django.conf import settings
@@ -39,6 +40,8 @@ logger = logging.getLogger(__name__)
 
 IMAGEM_PADRAO = "python:3.11-slim"
 TIMEOUT_CODIGO_PADRAO = 60
+# Provedores que conseguem executar código fora do processo principal.
+PROVEDORES_ISOLAMENTO = frozenset({"docker", "microvm", "vm", "e2b", "daytona"})
 _PADRAO_DEP = re.compile(r"[A-Za-z0-9._+\-\[\]=<>!,]+")
 
 # Item 26: endurecimento padrão de todo contêiner — memória, CPU, número de
@@ -72,6 +75,71 @@ class SandboxIndisponivel(Exception):
     """Falha ao provisionar/executar na sandbox (fail-closed, sem fallback)."""
 
 
+def microvm_disponivel() -> bool:
+    """True quando Firecracker ou QEMU/KVM está instalado no host."""
+    from permissoes.sandbox_microvm import FIRECRACKER_BIN, QEMU_BIN
+
+    return shutil.which(FIRECRACKER_BIN) is not None or shutil.which(QEMU_BIN) is not None
+
+
+def docker_disponivel() -> bool:
+    """True quando o binário ``docker`` está no PATH."""
+    return shutil.which("docker") is not None
+
+
+def validar_isolamento_disponivel(*, micro_vm: bool, execucao_isolada: bool) -> None:
+    """Valida que a política de isolamento pode ser honrada neste host.
+
+    A publicação da Política de IA não pode aceitar ``micro_vm_obrigatorio``
+    ou ``execucao_isolada`` quando o ambiente não tem o provedor necessário:
+    o runtime recusaria toda tool sensível (fail-closed), mas o tenant teria
+    publicado uma promessa falsa. Aqui a falha é antecipada com mensagem
+    clara (issue #9, caminho "mínimo honesto").
+
+    Args:
+        micro_vm: se a política exige micro-VM para tools sensíveis.
+        execucao_isolada: se a política exige execução isolada.
+
+    Raises:
+        SandboxIndisponivel: quando o isolamento exigido não está disponível.
+    """
+    if not micro_vm and not execucao_isolada:
+        return
+
+    provider = getattr(settings, "SANDBOX_PROVIDER", "docker")
+    if provider not in PROVEDORES_ISOLAMENTO:
+        raise SandboxIndisponivel(
+            f"Provedor de sandbox desconhecido: {provider!r}. "
+            f"Use um destes: {', '.join(sorted(PROVEDORES_ISOLAMENTO))}."
+        )
+
+    if micro_vm and provider != "microvm":
+        raise SandboxIndisponivel(
+            "micro_vm_obrigatorio exige SANDBOX_PROVIDER=microvm; "
+            f"o provedor configurado é {provider!r}."
+        )
+
+    if provider == "microvm" and not microvm_disponivel():
+        raise SandboxIndisponivel(
+            "micro_vm_obrigatorio exige Firecracker ou QEMU/KVM instalado no host."
+        )
+
+    if provider == "vm" and not (
+        getattr(settings, "SANDBOX_VM_HOST", "") and getattr(settings, "SANDBOX_VM_USER", "")
+    ):
+        raise SandboxIndisponivel(
+            "Execução isolada via VM exige SANDBOX_VM_HOST e SANDBOX_VM_USER configurados."
+        )
+
+    if provider == "docker" and not docker_disponivel():
+        raise SandboxIndisponivel(
+            "Execução isolada via Docker exige o binário 'docker' disponível no host."
+        )
+
+    if provider in ("e2b", "daytona"):
+        raise SandboxIndisponivel(f"Provedor {provider!r} ainda não implementado neste ambiente.")
+
+
 class Sandbox:
     """Interface de provedor de sandbox."""
 
@@ -79,8 +147,10 @@ class Sandbox:
         """Provisiona a instância e registra no banco."""
         raise NotImplementedError
 
-    def run_command(self, instance_id: str, command: str, timeout: int = 30) -> dict:
-        """Executa um comando dentro da sandbox."""
+    def run_command(
+        self, instance_id: str, command: str | Sequence[str], timeout: int = 30
+    ) -> dict:
+        """Executa um comando dentro da sandbox (string ou argv vetorial)."""
         raise NotImplementedError
 
     def executar_codigo(
@@ -146,14 +216,13 @@ class SandboxDocker(Sandbox):
     def run_command(
         self,
         instance_id: str,
-        argv: list[str],
+        command: str | Sequence[str],
         timeout: int = 30,
     ) -> dict:
-        from permissoes.interceptador import InterceptadorDePermissoes
+        from permissoes.interceptador import InterceptadorDePermissoes, normalizar_argv
 
-        InterceptadorDePermissoes.validar_comando(" ".join(argv))
-        for token in argv[1:]:
-            InterceptadorDePermissoes.validar_caminho(token)
+        argv = normalizar_argv(command)
+        InterceptadorDePermissoes.validar_comando(argv)
         resultado = self._runner(
             ["docker", "exec", instance_id, *argv],
             capture_output=True,

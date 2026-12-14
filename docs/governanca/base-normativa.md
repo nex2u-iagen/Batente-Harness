@@ -7,8 +7,10 @@
 
 ## Regras de uso
 
-- **Nunca citar o PL 2338/2023 como lei.** Ele é um projeto de lei em tramitação, sem eficácia vinculante.
-- **Nunca citar a "Lei 15.160/2025" em relação ao PL 2338.** Essa lei existe, mas trata do Código Penal (atenuante etária e prescrição em crimes sexuais contra a mulher) — não tem relação com IA.
+- **Nunca citar o PL 2338/2023 como norma vigente.** Ele é uma proposição em tramitação, sem eficácia vinculante.
+- **Nunca citar a Lei nº 15.160/2025 junto ao PL 2338.**
+  Essa norma existe, mas trata do Código Penal (atenuante etária e prescrição
+  em crimes sexuais contra a mulher) — não tem relação com IA.
 - Todos os documentos do projeto devem linkar para este arquivo em vez de repetir o conteúdo normativo.
 
 ---
@@ -18,7 +20,7 @@
 | Norma | Status | Observações |
 |-------|--------|-------------|
 | LGPD — Lei 13.709/2018 | Em vigor | Base legal para proteção de dados pessoais |
-| PL 2338/2023 | Em tramitação | Projeto de lei aprovado no Senado (10/12/2024), na Câmara desde 17/03/2025. **Não é lei.** Controles adotados por antecipação voluntária. |
+| PL 2338/2023 | Em tramitação | Proposição aprovada no Senado (10/12/2024), na Câmara desde 17/03/2025. **Não é norma vigente.** Controles adotados por antecipação voluntária. |
 | ISO/IEC 42001:2023 | Referência | Sistema de gestão de IA |
 
 ---

@@ -118,8 +118,11 @@ def test_executar_codigo_timeout_vira_retorno_menos_um():
 
 
 @pytest.fixture
-def workspace_t136():
-    raiz = Path(settings.BASE_DIR) / "data" / "sandbox" / "t136ws"
+def workspace_t136(tmp_path, settings):
+    # Hermético: a raiz do sandbox é derivada de BASE_DIR em runtime; apontar
+    # para tmp_path evita depender de data/sandbox gravável no host.
+    settings.BASE_DIR = tmp_path
+    raiz = tmp_path / "data" / "sandbox" / "t136ws"
     raiz.mkdir(parents=True, exist_ok=True)
     yield raiz
     shutil.rmtree(raiz, ignore_errors=True)
@@ -217,17 +220,25 @@ def test_run_command_bloqueia_comando_fora_da_allowlist():
 def test_run_command_bloqueia_caminho_fora_da_raiz():
     historico: list = []
     sandbox = SandboxDocker(runner=_runner_falso(historico))
-    with pytest.raises(PermissaoNegada, match="fora da sandbox"):
-        sandbox.run_command("cid123", "python /etc/passwd")
+    with pytest.raises(PermissaoNegada, match="fora do sandbox"):
+        sandbox.run_command("cid123", "mkdir /etc/passwd")
     assert historico == []
 
 
 def test_run_command_permite_caminho_em_sandbox():
     historico: list = []
     sandbox = SandboxDocker(runner=_runner_falso(historico))
-    resultado = sandbox.run_command("cid123", "python /sandbox/x.py")
+    resultado = sandbox.run_command("cid123", "mkdir /sandbox/x")
     assert resultado["exit_code"] == 0
     assert historico[0]["argv"][:3] == ["docker", "exec", "cid123"]
+
+
+def test_run_command_preserva_argumento_com_espaco():
+    """shlex.split mantém o argumento inteiro; não divide por espaço cego."""
+    historico: list = []
+    sandbox = SandboxDocker(runner=_runner_falso(historico))
+    sandbox.run_command("cid123", 'mkdir "/sandbox/a b"')
+    assert historico[0]["argv"][-1] == "/sandbox/a b"
 
 
 # -- provedor ----------------------------------------------------------------

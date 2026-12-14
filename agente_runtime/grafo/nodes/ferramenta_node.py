@@ -33,6 +33,12 @@ _PREFIXO_ERRO = "[resultado da ferramenta: ERRO]"
 # Status de aprovação que significam bloqueio (T122 fail-closed).
 _STATUS_BLOQUEIO = {"denied", "forbidden", "not_found"}
 
+# Categorias/risco que exigem execução isolada quando a política do tenant
+# marca micro-VM ou execução isolada (issue #9). Categoria desconhecida
+# (``None``) é fail-closed: MCP/REST sem metadados não roda inline.
+_CATEGORIAS_SENSIVEIS = frozenset({"escrita", "exclusao", "sistema"})
+_RISCOS_SENSIVEIS = frozenset({"alto", "critico"})
+
 
 def _formatar_erro_validacao(exc: ValidationError) -> str:
     """Resume uma ``ValidationError`` em uma linha legível para o LLM."""
@@ -248,11 +254,16 @@ class FerramentaNode(BaseNode):
             return f"Erro de validação de argumentos em {nome}: {motivo_validacao}", True
 
         # ── Política de IA: sandbox obrigatório (fail-closed) ──────────
-        # Quando o tenant exige micro-VM ou execução isolada, a tool não
-        # roda inline: usa o provedor de sandbox configurado. Se o provedor
-        # não estiver disponível, falha fechado (SandboxIndisponível).
+        # Quando o tenant exige micro-VM ou execução isolada, uma tool
+        # sensível NÃO roda inline. Só é invocada se declarar explicitamente
+        # suporte a sandbox (``metadata["sandbox_nativo"]``); caso contrário
+        # a execução é recusada. Anteriormente o provedor era apenas
+        # validado e a tool rodava inline, com log falso de "executada em
+        # sandbox" (issue #9).
+        metadata_tool = getattr(ferramenta, "metadata", None) or {}
+        risco_tool = metadata_tool.get("tool_risco")
         sandbox_obrigatorio, tipo_sandbox = self._verificar_sandbox_obrigatorio(
-            estado, categoria_tool
+            estado, categoria_tool, risco_tool
         )
         if sandbox_obrigatorio:
             try:
@@ -264,12 +275,6 @@ class FerramentaNode(BaseNode):
                         raise SandboxIndisponivel(
                             "Política exige microVM mas provedor ativo não é microVM"
                         )
-                logger.info(
-                    "[S:%s] TOOL EXECUTADA EM SANDBOX | %s | tipo=%s",
-                    estado["session_id"][:8],
-                    nome,
-                    tipo_sandbox,
-                )
             except SandboxIndisponivel as exc:
                 _adicionar_step(
                     live,
@@ -283,6 +288,34 @@ class FerramentaNode(BaseNode):
                     f"Execução bloqueada: sandbox obrigatório não disponível ({exc})",
                     True,
                 )
+
+            if not metadata_tool.get("sandbox_nativo"):
+                motivo = (
+                    f"política exige execução isolada ({tipo_sandbox}) e a tool "
+                    f"'{nome}' não declara suporte a sandbox"
+                )
+                logger.warning(
+                    "[S:%s] TOOL BLOQUEADA (sandbox exigido) | %s | %s",
+                    estado["session_id"][:8],
+                    nome,
+                    motivo,
+                )
+                _adicionar_step(
+                    live,
+                    "tool",
+                    f"Bloqueou {nome} -> denied ({motivo})",
+                    phase="tool",
+                    tool_name=nome,
+                    result="denied",
+                )
+                return f"Execução bloqueada: {motivo}", True
+
+            logger.info(
+                "[S:%s] TOOL EXECUTADA EM SANDBOX NATIVO | %s | tipo=%s",
+                estado["session_id"][:8],
+                nome,
+                tipo_sandbox,
+            )
 
         try:
             resultado = ferramenta.invoke(args)
@@ -334,23 +367,35 @@ class FerramentaNode(BaseNode):
         return f"Execução bloqueada: {motivo_politica}"
 
     def _verificar_sandbox_obrigatorio(
-        self, estado: EstadoReact, categoria: str | None
+        self,
+        estado: EstadoReact,
+        categoria: str | None,
+        risco: str | None = None,
     ) -> tuple[bool, str]:
         """Verifica se a política do tenant exige sandbox para esta tool.
 
         Retorna ``(obrigatorio, tipo_sandbox)``:
         - ``tipo_sandbox = "microvm"`` quando ``micro_vm_obrigatorio=True`` e a
-          tool é de categoria escrita/exclusão/sistema (ou sem categoria).
-        - ``tipo_sandbox = "docker"`` quando ``execucao_isolada=True``.
+          tool é sensível (categoria escrita/exclusão/sistema, risco
+          alto/crítico ou categoria desconhecida).
+        - ``tipo_sandbox = "docker"`` quando ``execucao_isolada=True`` e a tool
+          é sensível pela mesma regra.
         - ``tipo_sandbox = ""`` quando não é obrigatório.
+
+        Tools de leitura/baixo risco continuam inline: a política fala de
+        execução isolada para ações sensíveis, não para toda leitura.
         """
         politica = estado.get("politica_ia") or {}
+        sensivel = (
+            categoria in _CATEGORIAS_SENSIVEIS
+            or categoria is None
+            or (risco or "").lower() in _RISCOS_SENSIVEIS
+        )
+        if not sensivel:
+            return False, ""
 
         if politica.get("micro_vm_obrigatorio"):
-            # Micro-VM obrigatória para tools sensíveis (escrita/alto risco)
-            # ou quando não há categoria declarada (fail-closed).
-            if categoria in ("escrita", "exclusao", "sistema") or categoria is None:
-                return True, "microvm"
+            return True, "microvm"
 
         if politica.get("execucao_isolada"):
             return True, "docker"

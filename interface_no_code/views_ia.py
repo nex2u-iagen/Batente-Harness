@@ -152,8 +152,21 @@ def _aplicar_secao(rascunho: PoliticaIA, secao: str, dados) -> None:
         rascunho.mcp_presets_proibidos = ",".join(validar_mcp_presets(presets_proibidos))
 
     elif secao == "isolamento":
-        rascunho.micro_vm_obrigatorio = "micro_vm_obrigatorio" in dados
-        rascunho.execucao_isolada = "execucao_isolada" in dados
+        micro_vm = "micro_vm_obrigatorio" in dados
+        execucao_isolada = "execucao_isolada" in dados
+        # Fail-closed: não aceita exigir isolamento que o host não fornece.
+        # Valida ANTES de atribuir para não deixar a seção parcialmente salva.
+        from permissoes.sandbox import SandboxIndisponivel, validar_isolamento_disponivel
+
+        try:
+            validar_isolamento_disponivel(
+                micro_vm=micro_vm,
+                execucao_isolada=execucao_isolada,
+            )
+        except SandboxIndisponivel as exc:
+            raise ValueError(str(exc)) from exc
+        rascunho.micro_vm_obrigatorio = micro_vm
+        rascunho.execucao_isolada = execucao_isolada
         rascunho.rede_externa_permitida = "rede_externa_permitida" in dados
 
     elif secao == "a2a":

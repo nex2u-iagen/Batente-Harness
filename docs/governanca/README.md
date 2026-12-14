@@ -2,7 +2,7 @@
 
 > Batente — Plataforma Multi-Tenant de Agentes IA No-Code  
 > Versão: 0.2.0 · Data: 11/11/2026  
-> Base normativa: LGPD (Lei 13.709/2018), PL 2338/2023 (projeto de lei em tramitação — não vigente), ISO/IEC 42001:2023
+> Base normativa: LGPD (Lei 13.709/2018), PL 2338/2023 (proposição em tramitação — não vigente), ISO/IEC 42001:2023
 
 ## 1. Visão Geral
 
