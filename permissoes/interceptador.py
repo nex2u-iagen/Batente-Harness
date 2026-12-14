@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Interceptador de permissões do zero-trust. | sha256:7002eb95
+# TRACE: 008-alta-coesao-baixo-acoplamento | Interceptador de permissões do zero-trust. | sha256:2cc20ae9
 # TRACE: 019 | Interceptador — delega para permissoes.execucao. | sha256:pendente
 """Interceptador de permissões do zero-trust.
 
@@ -11,16 +11,13 @@ Mantém a interface pública para compatibilidade com chamadores existentes.
 from __future__ import annotations
 
 import logging
+import shlex
 from pathlib import PurePosixPath
 
-from permissoes.execucao import RAIZ_SANDBOX, validar_execucao
+from permissoes.execucao import RAIZ_SANDBOX, PermissaoNegada, validar_execucao
 from permissoes.models import SecurityEvent
 
 logger = logging.getLogger(__name__)
-
-
-class PermissaoNegada(Exception):
-    """Permissão negada pelo interceptador."""
 
 
 def _auditar(
@@ -43,6 +40,33 @@ def _auditar(
         logger.exception("[interceptador] falha ao gravar SecurityEvent | %s", action)
 
 
+def normalizar_argv(comando) -> list[str]:
+    """Converte um comando em argv vetorial, sem passar por shell.
+
+    Args:
+        comando: string (com quoting opcional) ou sequência de argumentos.
+
+    Returns:
+        Lista de argumentos pronta para ``validar_execucao`` e ``subprocess``.
+
+    Raises:
+        PermissaoNegada: tipo inválido, quoting malformado ou comando vazio.
+    """
+    if isinstance(comando, str):
+        try:
+            argv = shlex.split(comando)
+        except ValueError as exc:
+            raise PermissaoNegada(f"Comando malformado: {exc}") from exc
+    elif isinstance(comando, (list, tuple)):
+        argv = [str(token) for token in comando]
+    else:
+        raise PermissaoNegada("Comando inválido.")
+
+    if not argv:
+        raise PermissaoNegada("Comando vazio.")
+    return argv
+
+
 class InterceptadorDePermissoes:
     """Valida comandos e caminhos antes da execução na sandbox."""
 
@@ -50,20 +74,25 @@ class InterceptadorDePermissoes:
     def validar_comando(comando, session_id=None):
         """Bloqueia comandos fora da allowlist de intenção.
 
-        Aceita uma string de comando, divide em argv e delega para
-        ``permissoes.executar.validar_execucao``.
+        Aceita string (dividida com ``shlex``, preservando quoting) ou uma
+        sequência de argumentos já vetorial. Delega para
+        ``permissoes.execucao.validar_execucao``.
+
+        Raises:
+            PermissaoNegada: comando vazio, malformado ou fora da allowlist.
         """
-        if not comando or not comando.strip():
+        try:
+            argv = normalizar_argv(comando)
+        except PermissaoNegada as exc:
             _auditar(
                 "comando_negado",
                 comando,
-                "comando vazio",
+                str(exc),
                 "HIGH",
                 session_id,
             )
-            raise PermissaoNegada("Comando vazio.")
+            raise
 
-        argv = comando.split()
         validar_execucao(argv, session_id=session_id)
         return True
 

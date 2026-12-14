@@ -1,9 +1,18 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Configuracao do ambiente de desenvolvimento. | sha256:480e85cc
+# TRACE: 008-alta-coesao-baixo-acoplamento | Configuracao do ambiente de desenvolvimento. | sha256:8eee2f89
 """Configuracao do ambiente de desenvolvimento."""
 
 from .base import *  # noqa: F401,F403
 
 DEBUG = True
+
+# ``base.py`` decide CACHES no momento do import, antes desta sobrescrita de
+# DEBUG. Com ``DEBUG=False`` no .env o dev/teste herdaria Redis e falharia sem
+# um servidor Redis local. Em desenvolvimento o cache é sempre locmem.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}
 LOG_CONTEUDO_CONVERSA = True  # item 32: conteudo em log so em dev
 
 # Sem Redis/Celery worker em desenvolvimento: tarefas rodam sincronas

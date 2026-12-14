@@ -20,7 +20,7 @@ import logging
 import os
 from collections.abc import Mapping, Sequence
 
-from permissoes.execucao import PermissaoNegada, validar_execucao
+from permissoes.execucao import PermissaoNegada, validar_seguranca_argv
 
 logger = logging.getLogger(__name__)
 
@@ -157,11 +157,13 @@ def validar_comando_stdio(command: object, args: object = None) -> None:
     if binario == "deno" and args and args[0] == "eval":  # type: ignore[union-attr]
         _bloquear(comando, "'deno eval' executa código arbitrário (recusado)")
 
-    # Camada adicional de defesa em profundidade: núcleo unificado
-    # (metacaracteres de shell, path fail-closed, allowlist de intenção).
+    # Camada adicional de defesa em profundidade: núcleo unificado de
+    # segurança de argv (metacaracteres de shell e atribuição de env). A
+    # allowlist de binário e a raiz de caminho do núcleo NÃO se aplicam aqui:
+    # o MCP já tem allowlist própria (mais restrita) e opera com caminhos do
+    # host, não com o ``/sandbox`` do contêiner.
     try:
-        argv = [comando] + (list(args) if args else [])
-        validar_execucao(argv)
+        validar_seguranca_argv([comando, *(list(args) if args else [])])
     except PermissaoNegada as exc:
         _bloquear(comando, f"núcleo unificado rejeitou: {exc}")
 

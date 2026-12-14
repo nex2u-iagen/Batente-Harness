@@ -28,7 +28,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from django.conf import settings
@@ -147,8 +147,10 @@ class Sandbox:
         """Provisiona a instância e registra no banco."""
         raise NotImplementedError
 
-    def run_command(self, instance_id: str, command: str, timeout: int = 30) -> dict:
-        """Executa um comando dentro da sandbox."""
+    def run_command(
+        self, instance_id: str, command: str | Sequence[str], timeout: int = 30
+    ) -> dict:
+        """Executa um comando dentro da sandbox (string ou argv vetorial)."""
         raise NotImplementedError
 
     def executar_codigo(
@@ -214,14 +216,13 @@ class SandboxDocker(Sandbox):
     def run_command(
         self,
         instance_id: str,
-        argv: list[str],
+        command: str | Sequence[str],
         timeout: int = 30,
     ) -> dict:
-        from permissoes.interceptador import InterceptadorDePermissoes
+        from permissoes.interceptador import InterceptadorDePermissoes, normalizar_argv
 
-        InterceptadorDePermissoes.validar_comando(" ".join(argv))
-        for token in argv[1:]:
-            InterceptadorDePermissoes.validar_caminho(token)
+        argv = normalizar_argv(command)
+        InterceptadorDePermissoes.validar_comando(argv)
         resultado = self._runner(
             ["docker", "exec", instance_id, *argv],
             capture_output=True,

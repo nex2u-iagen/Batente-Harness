@@ -24,7 +24,7 @@ import logging
 import shutil
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from django.conf import settings
@@ -32,6 +32,7 @@ from django.utils import timezone
 
 from permissoes.interceptador import (
     InterceptadorDePermissoes,
+    normalizar_argv,
 )
 from permissoes.models import SandboxInstance
 from permissoes.sandbox import Sandbox, SandboxIndisponivel
@@ -244,13 +245,12 @@ class SandboxMicroVM(Sandbox):
     def run_command(
         self,
         instance_id: str,
-        argv: list[str],
+        command: str | Sequence[str],
         timeout: int = 30,
     ) -> dict:
         """Executa um comando na microVM, validando allowlist e caminho."""
-        InterceptadorDePermissoes.validar_comando(" ".join(argv))
-        for token in argv[1:]:
-            InterceptadorDePermissoes.validar_caminho(token)
+        argv = normalizar_argv(command)
+        InterceptadorDePermissoes.validar_comando(argv)
 
         # Executa dentro da microVM (via console serial ou agente guest)
         # Como a microVM não tem agente guest por padrão, usamos uma

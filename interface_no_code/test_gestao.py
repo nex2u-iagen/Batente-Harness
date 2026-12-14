@@ -114,8 +114,8 @@ def test_governanca_permite_tenant_admin():
 
 @pytest.mark.django_db
 def test_departamento_criar_e_duplicado_rejeitado():
-    tenant, _ = criar_empresa()
-    criar_usuario("admin", Department.objects.get(tenant=tenant), username="dono")
+    tenant, dept = criar_empresa()
+    criar_usuario("admin", dept, username="dono")
     client = Client()
     assert client.login(username="dono", password="admin123")
 
@@ -192,19 +192,45 @@ def test_llm_config_ativo_e_unicidade():
 
     resp = client.post(
         reverse("interface_no_code:llm_config_novo"),
-        {"provider": "deepseek", "model_name": "deepseek-chat", "is_active": True},
+        {
+            "provider": "deepseek",
+            "model_name": "deepseek-chat",
+            "is_active": True,
+            "api_key": "sk-teste-deepseek",
+        },
     )
     assert resp.status_code == 302
     primeiro = TenantModelConfig.objects.get(tenant=tenant, provider="deepseek")
 
     resp = client.post(
         reverse("interface_no_code:llm_config_novo"),
-        {"provider": "openai", "model_name": "gpt-4o", "is_active": True},
+        {
+            "provider": "openai",
+            "model_name": "gpt-4o",
+            "is_active": True,
+            "api_key": "sk-teste-openai",
+        },
     )
     assert resp.status_code == 302
     primeiro.refresh_from_db()
     assert primeiro.is_active is False
     assert TenantModelConfig.objects.filter(tenant=tenant, is_active=True).count() == 1
+
+
+@pytest.mark.django_db
+def test_llm_config_exige_api_key():
+    """Sem chave o modelo não é criado (fail-closed)."""
+    tenant, dept = criar_empresa()
+    criar_usuario("admin", dept, username="dono")
+    client = Client()
+    assert client.login(username="dono", password="admin123")
+
+    resp = client.post(
+        reverse("interface_no_code:llm_config_novo"),
+        {"provider": "deepseek", "model_name": "deepseek-chat", "is_active": True},
+    )
+    assert resp.status_code == 200
+    assert not TenantModelConfig.objects.filter(tenant=tenant).exists()
 
 
 @pytest.mark.django_db
@@ -231,7 +257,8 @@ def test_byok_atualizado():
     assert config.plan == plano2
     assert config.byok_enabled is True
     assert config.byok_provider == "anthropic"
-    assert float(config.max_monthly_budget) == 1234.50
+    # Plano único open-source (ilimitado): orçamento mensal não é configurável.
+    assert config.max_monthly_budget is None
 
 
 class VaultFake:
@@ -379,13 +406,16 @@ def test_chat_avisa_quando_ia_nao_conectada():
 
 
 @pytest.mark.django_db
-def test_mcp_negado_funcionario_e_criado_por_supervisor():
+def test_mcp_negado_funcionario_e_criado_por_supervisor(monkeypatch):
     _, dept = criar_empresa()
     criar_usuario("funcionario", dept, username="joao")
     client = Client()
     assert client.login(username="joao", password="admin123")
     resp = client.get(reverse("mcp_hub:mcp_lista"))
     assert resp.status_code == 403
+
+    # O conector SSE valida DNS antes de gravar; não depender da rede no teste.
+    monkeypatch.setattr("mcp_hub.models.socket.gethostbyname", lambda host: "203.0.113.10")
 
     criar_usuario("supervisor", dept, username="sup")
     client.login(username="sup", password="admin123")
@@ -402,6 +432,27 @@ def test_mcp_negado_funcionario_e_criado_por_supervisor():
     )
     assert resp.status_code == 302
     assert McpServerConnector.objects.filter(department=dept, name="GitHub").exists()
+
+
+@pytest.mark.django_db
+def test_mcp_connector_recusa_host_sem_dns():
+    """Hostname que não resolve não vira conector (fail-closed)."""
+    _, dept = criar_empresa()
+    criar_usuario("supervisor", dept, username="sup")
+    client = Client()
+    assert client.login(username="sup", password="admin123")
+
+    resp = client.post(
+        reverse("mcp_hub:mcp_novo"),
+        {
+            "name": "DNS Inválido",
+            "transport_type": "SSE",
+            "endpoint_url": "https://host-inexistente.invalid/sse",
+            "is_active": True,
+        },
+    )
+    assert resp.status_code == 200
+    assert not McpServerConnector.objects.filter(name="DNS Inválido").exists()
 
 
 @pytest.mark.django_db
