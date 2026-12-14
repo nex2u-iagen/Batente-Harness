@@ -142,8 +142,10 @@ def test_context_processor_organograma_monta_arvore():
 
     ctx = organograma(FakeRequest())
     arvore = ctx["organograma"]
-    assert len(arvore) == 1
-    assert arvore[0]["nome"] == dept.name
-    assert arvore[0]["agentes"][0]["nome"] == "Agente A"
-    assert arvore[0]["agentes"][0]["cargo"] == "Cargo A"
-    assert arvore[0]["supervisor"] is None
+    # O tenant ganha o departamento "Geral" automático (auto-install de
+    # presets MCP); a árvore tem que conter o departamento criado aqui.
+    no = next((item for item in arvore if item["nome"] == dept.name), None)
+    assert no is not None
+    assert no["agentes"][0]["nome"] == "Agente A"
+    assert no["agentes"][0]["cargo"] == "Cargo A"
+    assert no["supervisor"] is None

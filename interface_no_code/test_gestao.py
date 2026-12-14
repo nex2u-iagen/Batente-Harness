@@ -114,8 +114,8 @@ def test_governanca_permite_tenant_admin():
 
 @pytest.mark.django_db
 def test_departamento_criar_e_duplicado_rejeitado():
-    tenant, _ = criar_empresa()
-    criar_usuario("admin", Department.objects.get(tenant=tenant), username="dono")
+    tenant, dept = criar_empresa()
+    criar_usuario("admin", dept, username="dono")
     client = Client()
     assert client.login(username="dono", password="admin123")
 

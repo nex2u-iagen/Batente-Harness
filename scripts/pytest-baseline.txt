@@ -1,1 +1,2 @@
+mcp_hub/tests/test_copilot.py::TestBuscaPorNome::test_busca_vazia_retorna_todos
 tests/test_pl2338_nao_e_lei.py::test_nao_afirma_pl_2338_como_lei[tests/test_pl2338_nao_e_lei.py]

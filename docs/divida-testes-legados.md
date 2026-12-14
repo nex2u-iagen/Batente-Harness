@@ -70,31 +70,35 @@ Origem: run `48987875153` do CI (Postgres, suíte completa). **40 testes**.
 Cada grupo acima deve virar uma issue com o motivo e o critério de aceite. A
 meta é zerar o baseline; até lá, o ratchet garante que o número só cai.
 
-## Pagamento parcial (14/12/2026) — 40 → 1
+## Pagamento parcial (14/12/2026) — 40 → 2
 
-O PR `fix/testes-vermelhos-preexistentes` (feature 037) pagou 39 das 40 dívidas.
-O que era "teste desatualizado" revelou **dois bugs de produção**, corrigidos na
-mesma entrega:
+O PR `fix/testes-vermelhos-preexistentes` (feature 037) pagou 38 das 40 dívidas.
+O que parecia "teste desatualizado" escondia **dois bugs de produção**, e a
+reprodução correta exigiu banco novo (`--create-db`): com um banco de teste
+reciclado o conjunto passava e mascarava o defeito.
 
 | Grupo pago | Como |
 |---|---|
 | Allowlist MCP (18) | `mcp_stdio` passou a reusar só a camada de segurança de argv (metacaractere/atribuição de env). A allowlist de binário e a raiz `/sandbox` do contêiner não se aplicam a binários e caminhos do host — era isso que bloqueava todo servidor MCP (inclusive `python` absoluto). |
-| Sandbox / permissões (6) | `run_command` aceita string (contrato da interface) e normaliza com `shlex`, em vez de iterar caracteres (`Binário 'r'`). `PermissaoNegada` virou uma classe única: o interceptador reusa a de `permissoes.execucao`, então o `except` volta a capturar. |
-| Departamento `Geral` (5) | Já passavam com o ambiente do CI (`DEBUG=True`); a falha local era o `.env` com `DEBUG=False` forçando Redis. `settings/dev.py` agora fixa `CACHES` locmem. |
+| Sandbox / permissões (6) | **Bug real.** `run_command` aceitava só lista, mas o contrato da interface entrega string: `" ".join(argv)` sobre a string iterava caracteres e negava com `Binário 'r'`. Agora normaliza com `shlex` nos três provedores (Docker, VM, microVM). `PermissaoNegada` também virou uma classe única — o interceptador reusa a de `permissoes.execucao`, então o `except` volta a capturar. |
+| Departamento `Geral` (5) | Os testes contavam departamentos assumindo que só existia o que criaram. Em banco novo os presets MCP vêm semeados e o sinal de `mcp_hub` cria o departamento `Geral` em todo tenant — daí `2 == 1` e `MultipleObjectsReturned`. Testes passaram a isolar o que criaram. |
 | `test_gestao` legado (4) | Contrato real: `api_key` obrigatória no modelo LLM, BYOK sem orçamento (plano único ilimitado), DNS do conector MCP mockado e aviso de IA não conectada restaurado no template. |
-| `test_resolver_caminho` (2) | Mesma causa do grupo `Geral` (cache/Redis); passam com o ambiente do CI. |
-| Seed de presets (1) | Passou com o Postgres de teste e o ambiente do CI. |
+| `test_resolver_caminho` (2) | O contrato mudou: raiz inativa ou ausente **não bloqueia** — a resolução cai na sandbox do próprio tenant (ficar `CaminhoBloqueado` era o comportamento antigo). Os testes agora provam o isolamento de verdade (o caminho resolvido está sob `SANDBOX_BASE/<tenant>` e nunca sob a raiz autorizada de outro tenant) e rodam em `SANDBOX_BASE` temporário, sem depender de `data/sandbox` no host. |
 | `test_pl2338_nao_e_lei` (3 de 4) | Docs de governança reescritos; restou o auto-match do próprio arquivo de teste (ver abaixo). |
+| Seed de presets (1) | Ver dívida restante. |
 
-### Dívida restante (1)
+### Dívidas restantes (2) — fora de `allowedPaths`
 
-`tests/test_pl2338_nao_e_lei.py::test_nao_afirma_pl_2338_como_lei[tests/test_pl2338_nao_e_lei.py]`
-— o teste varre o repo e **casa com a própria docstring**, que cita os padrões
-proibidos para negá-los, e o regex `PL\s+2338.*Lei` (IGNORECASE) casa frases
-legítimas como "projeto de lei".
-
-`tests/**` não está em `allowedPaths` do `.reversa/reversa-config.json`, então a
-correção (regex específico de "Lei 15.160" + autoexclusão do próprio arquivo)
-está pronta em `_reversa_forward/037-correcoes-prs-e-testes-vermelhos/tdd.md`
-(T07-B) e aguarda autorização de escrita.
+1. `mcp_hub/tests/test_copilot.py::TestBuscaPorNome::test_busca_vazia_retorna_todos`
+   — a lista de MCPs é paginada; com os presets semeados, o preset criado no
+   teste não cai na primeira página. Correção exige `mcp_hub/**` (fora de
+   `allowedPaths`): ou o teste consulta a página certa, ou a listagem passa a
+   ordenar por relevância/data.
+2. `tests/test_pl2338_nao_e_lei.py::test_nao_afirma_pl_2338_como_lei[tests/test_pl2338_nao_e_lei.py]`
+   — o teste varre o repo e **casa com a própria docstring**, que cita os
+   padrões proibidos para negá-los, e o regex `PL\s+2338.*Lei` (IGNORECASE) casa
+   frases legítimas como "projeto de lei". Correção exige `tests/**` (fora de
+   `allowedPaths`); está pronta em
+   `_reversa_forward/037-correcoes-prs-e-testes-vermelhos/tdd.md` (T07-B):
+   regex específico da Lei nº 15.160 + autoexclusão do próprio arquivo.
 

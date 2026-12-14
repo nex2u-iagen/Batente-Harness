@@ -30,8 +30,10 @@ def test_cross_tenant_nao_vaza_por_manager():
     Department.objects.create(tenant=tenant_a, name="Financeiro A")
     Department.objects.create(tenant=tenant_b, name="Financeiro B")
 
-    deps_a = list(Department.objects.tenant(tenant_a.id))
-    deps_b = list(Department.objects.tenant(tenant_b.id))
+    # Todo tenant nasce com o departamento "Geral" (auto-install de presets
+    # MCP). O isolamento se prova sobre o que cada tenant criou.
+    deps_a = list(Department.objects.tenant(tenant_a.id).exclude(name="Geral"))
+    deps_b = list(Department.objects.tenant(tenant_b.id).exclude(name="Geral"))
 
     assert len(deps_a) == 1
     assert len(deps_b) == 1
@@ -47,9 +49,12 @@ def test_tenant_scoped_manager_nao_filtra_automaticamente():
     Department.objects.create(tenant=tenant_a, name="Dep A")
     Department.objects.create(tenant=tenant_b, name="Dep B")
 
-    assert Department.objects.count() == 2
-    assert Department.objects.unscoped().count() == 2
-    assert Department.objects.tenant(tenant_a.id).count() == 1
+    # `all()` não escopa; `unscoped()` é o escape explícito; `tenant()` filtra.
+    # Cada tenant ganha também o departamento "Geral" automático.
+    total = Department.objects.count()
+    assert total == Department.objects.unscoped().count()
+    assert total >= 2
+    assert Department.objects.tenant(tenant_a.id).exclude(name="Geral").count() == 1
 
     # `department()` é o filtro tenant+departamento: só vale para modelo que tem
     # as DUAS FKs (Department não tem `department_id`; Employee não tem
@@ -134,13 +139,18 @@ def test_matriz_papeis_executavel():
     assert pode(emp_func, Capacidade.CHAT) is True
     assert pode(emp_func, Capacidade.CRIAR_AGENTES) is False
 
-    escopo_pme = {d.pk for d in departments_no_escopo(emp_pme)}
+    # "Geral" nasce com o tenant (auto-install de presets MCP): comparar só os
+    # departamentos que o cenário criou.
+    def _sem_geral(depts):
+        return {d.pk for d in depts if d.name != "Geral"}
+
+    escopo_pme = _sem_geral(departments_no_escopo(emp_pme))
     assert escopo_pme == {matriz.pk, filial.pk, depto_outro.pk}
 
-    escopo_matriz = {d.pk for d in departments_no_escopo(emp_matriz)}
+    escopo_matriz = _sem_geral(departments_no_escopo(emp_matriz))
     assert escopo_matriz == {matriz.pk, filial.pk}
 
-    escopo_filial = {d.pk for d in departments_no_escopo(emp_filial)}
+    escopo_filial = _sem_geral(departments_no_escopo(emp_filial))
     assert escopo_filial == {filial.pk}
 
 
