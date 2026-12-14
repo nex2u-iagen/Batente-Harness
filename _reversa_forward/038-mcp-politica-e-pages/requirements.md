@@ -63,3 +63,15 @@ o que falha é o Pages.
 |---|---|
 | `mcp_hub/services/bridge.py` | Contém um segundo `tools_mcp_para_agente` **sem** a política e sem chamadores. Só pode ser removido com `mcp_hub/**` liberado. |
 | `tests/**`, `mcp_hub/**` | Fora de `allowedPaths` (dívidas de baseline da feature 037). |
+
+## Triagem dos PRs (estado em 14/12/2026)
+
+| PR | Base | CI | Diagnóstico |
+|---|---|---|---|
+| **#38** `fix/p0-sandbox-output-guardrail` | `main` | ✅ 4/4 (`Ruff`, `Deploy`, `Testes`, `Evals offline`) | Pronto. 13 tarefas reais marcadas; os `[ ]` restantes são o template do PR. Toca `ferramenta_node.py` e `runtime_react.py`, mas em trechos diferentes desta feature. |
+| **#39** `fix/testes-vermelhos-preexistentes` | `main` | ✅ 3/3 | Pronto; baseline 40 → 2. Esta branch nasce dele. |
+| **#3** `docs/piloto-readiness` | `main` | nunca rodou, `DIRTY` | Precisa rebase (conflitos em `.github/*`, `.gitignore`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/governanca/gestao-branches.md`, `scripts/setup_leigo.sh`) e remover a impressão de **prefixo de segredo** no stdout do setup (`DJANGO_SECRET_KEY` 20 chars, `POSTGRES_PASSWORD` 8, `VAULT_TOKEN`/`E2B_API_KEY` 4). |
+| **#4** `fix/sandbox-artefatos-relatorio` | `dev` (113 atrás) | nunca rodou | **Superado**: artefatos e doc já em `main` (`6077145`). Fechar. |
+| **#2** `fix/chat-object-object` | `dev` (113 atrás) | nunca rodou | **Superado**: `_texto_conteudo` + render com `marked`/`DOMPurify` já em `main`. Fechar. |
+| `main` @ `0385303` | — | CI ✅ / Pages ❌ | O "erro" é o `pages-build-deployment`: `Liquid syntax error (line 47): Unknown tag 'url'` em `CLAUDE.md`. Corrigido nesta feature. |
+
