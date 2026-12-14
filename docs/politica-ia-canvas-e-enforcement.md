@@ -189,3 +189,35 @@ python -m pytest -q                # suíte completa
 - [`governanca/README.md`](governanca/README.md) — índice do SGIA
 - [`../AGENTS.md`](../AGENTS.md) — garantias de produção e padrões
 - `docs/standards/python.md` — padrões de código (coesão, acoplamento, testes)
+
+---
+
+## 7. MCP: presença ≠ autorização (rodada 14/12/2026)
+
+Os presets MCP `system_base` chegam a **todos** os tenants (biblioteca da
+empresa). Isso **não** os ativa. Um servidor MCP só fica ativo quando:
+
+1. está **vinculado ao agente** (`AgentTemplate.mcp_servers`); e
+2. está **liberado pela Política de IA** ativa do tenant (seção MCP: interruptor,
+   presets permitidos/proibidos e categorias permitidas).
+
+Antes desta rodada, `verificar_mcp()` existia mas **não era chamado** — e as
+tools MCP, sem `metadata.tool_category`, caíam em `verificar_tool` e eram
+negadas por "sem categoria declarada". Resultado duplo: MCP autorizado não
+executava e a lista de presets/categorias da política não valia nada.
+
+| Garantia | Onde |
+|---|---|
+| Dispatch por origem: `mcp_*` → seção MCP; demais → `verificar_tool` | `agente_runtime/grafo/politica_guardrails.py::verificar_autorizacao_tool` |
+| Montagem só com MCP liberado + metadados de origem na tool | `ferramentas/bridge_mcp.py::tools_mcp_para_agente` |
+| Execução relê a política (vínculo antigo não sobrevive à mudança) | `ferramentas/bridge_mcp.py::executar` |
+| Política ativa no contexto da sessão | `agente_runtime/grafo/runtime_react.py::_contexto` |
+| Sem política ativa ⇒ nada montado nem executado (fail-closed) | testes de `ferramentas/tests/test_bridge_mcp_politica.py` |
+
+Regra: **presença na biblioteca ou vínculo com o agente não é autorização.**
+Violação de preset/categoria é bloqueada com motivo explícito; conector sem
+preset de origem é inidentificável e, sob allowlist positiva, falha fechado.
+
+Dívida registrada: `mcp_hub/services/bridge.py` tem um segundo
+`tools_mcp_para_agente` **sem** a política e sem chamadores. Removê-lo exige
+`mcp_hub/**` em `allowedPaths` (ver feature 038).

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Testes do bridge MCP: gate de plano, slug, conexão STDIO real e vínculo. | sha256:1f315c92
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes do bridge MCP: gate de plano, slug, conexão STDIO real e vínculo. | sha256:3908733f
 """Testes do bridge MCP: gate de plano, slug, conexão STDIO real e vínculo."""
 
 import sys
@@ -10,6 +10,7 @@ from agente_runtime.models import AgentTemplate
 from billing_byok.models import BillingPlan, TenantByokConfig
 from ferramentas import bridge_mcp
 from ferramentas.bridge_mcp import McpNaoPermitido
+from interface_no_code.models import PoliticaIA
 from mcp_hub.models import McpServerConnector
 from multi_tenant.models import Department, Tenant
 
@@ -49,6 +50,11 @@ def _plano_com_mcp(tenant, permitido=True):
     return plano
 
 
+def _politica_mcp(tenant):
+    """Política ativa com MCP habilitado (sem ela o bridge falha fechado)."""
+    return PoliticaIA.objects.create(tenant=tenant, ativo=True, versao=1, mcp_habilitado=True)
+
+
 def test_slugifica_nomes():
     assert bridge_mcp.slugificar("Meu Servidor!") == "meu_servidor"
     assert bridge_mcp.slugificar("Analise Fin") == "analise_fin"
@@ -77,6 +83,7 @@ def test_gate_libera_com_permissao(tenant_dept):
 def test_lista_e_executa_tools_via_stdio(tenant_dept, tmp_path):
     tenant, dept = tenant_dept
     _plano_com_mcp(tenant, permitido=True)
+    _politica_mcp(tenant)
     script = tmp_path / "servidor.py"
     script.write_text(_servidor_mcp_script(), encoding="utf-8")
     conector = McpServerConnector.objects.create(
@@ -101,6 +108,7 @@ def test_lista_e_executa_tools_via_stdio(tenant_dept, tmp_path):
 def test_tools_mcp_para_agente_vincula_e_sluga(tenant_dept, tmp_path):
     tenant, dept = tenant_dept
     _plano_com_mcp(tenant, permitido=True)
+    _politica_mcp(tenant)
     script = tmp_path / "servidor2.py"
     script.write_text(_servidor_mcp_script(), encoding="utf-8")
     conector = McpServerConnector.objects.create(
@@ -124,6 +132,7 @@ def test_tools_mcp_para_agente_vincula_e_sluga(tenant_dept, tmp_path):
 def test_tools_mcp_bloqueadas_sem_permissao(tenant_dept, tmp_path):
     tenant, dept = tenant_dept
     _plano_com_mcp(tenant, permitido=False)
+    _politica_mcp(tenant)
     script = tmp_path / "servidor3.py"
     script.write_text(_servidor_mcp_script(), encoding="utf-8")
     conector = McpServerConnector.objects.create(

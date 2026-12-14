@@ -59,8 +59,13 @@ def montar_tools(agente, contexto: dict) -> list:
     # Tools de plugins ativos — mesma regra da allowlist (T131)
     tools += _tools_de_plugins(agente, contexto, bus)
 
-    # Tools MCP vinculadas ao agente (escopo por servidor M2M, nao por allowlist)
-    tools += tools_mcp_para_agente(agente, tenant_id=tenant_id or "")
+    # Tools MCP vinculadas ao agente (escopo por servidor M2M, nao por allowlist).
+    # A política de IA é o mapa do que pode: só monta o MCP liberado por ela.
+    tools += tools_mcp_para_agente(
+        agente,
+        tenant_id=tenant_id or "",
+        politica_ia=contexto.get("politica_ia"),
+    )
 
     logger.info("[tools] Agente '%s' | %d ferramentas carregadas", agente.name, len(tools))
     return tools

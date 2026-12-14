@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **729** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **732** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -1023,3 +1023,6 @@
 | `agente_runtime/grafo/tests/test_output_filter.py` | Testes do output filter de defesa em profundidade (issue #24). | — | — | Não | — |
 | `agente_runtime/grafo/tests/test_sandbox_politica.py` | Testes do isolamento obrigatório da Política de IA (issue #9). | — | — | Não | — |
 | `harness_base_pme/tests/test_setup_leigo_sem_segredo.py` | O setup do piloto nunca imprime segredo — nem prefixo. | — | — | Não | — |
+| `agente_runtime/tests/test_mcp_politica_ia.py` | TDD: a Política de IA é o mapa de autorização dos MCPs. | — | — | Não | — |
+| `ferramentas/tests/test_bridge_mcp_politica.py` | TDD: o bridge MCP respeita a Política de IA como mapa de autorização. | — | — | Não | — |
+| `harness_base_pme/tests/test_jekyll_pages.py` | Garante que o GitHub Pages (Jekyll) não quebra por tag Liquid no Markdown. | — | — | Não | — |
