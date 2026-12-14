@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `FerramentaNode` — execução tools + audit | sha256:5bd81f8e
+# TRACE: 008-alta-coesao-baixo-acoplamento | `FerramentaNode` — execução tools + audit | sha256:ddedd2ec
 """FerramentaNode: Executa tool_calls, registra ToolCallLog, AgentTraceEvent, live_status."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from agente_runtime.grafo.isolar_conteudo import delimitar_conteudo_nao_confiavel
 from agente_runtime.grafo.nodes.base import BaseNode
-from agente_runtime.grafo.politica_guardrails import verificar_tool
+from agente_runtime.grafo.politica_guardrails import verificar_autorizacao_tool
 from agente_runtime.grafo.react_loop_helpers import (
     EstadoReact,
     _adicionar_step,
@@ -313,8 +313,8 @@ class FerramentaNode(BaseNode):
         """Conteúdo do bloqueio por política de IA, ou ``""`` se liberado."""
         if ferramenta is None:
             return ""
-        categoria_tool = (getattr(ferramenta, "metadata", None) or {}).get("tool_category")
-        ok_politica, motivo_politica = verificar_tool(estado, nome, categoria_tool)
+        metadata_tool = getattr(ferramenta, "metadata", None) or {}
+        ok_politica, motivo_politica = verificar_autorizacao_tool(estado, nome, metadata_tool)
         if ok_politica:
             return ""
         logger.warning(
