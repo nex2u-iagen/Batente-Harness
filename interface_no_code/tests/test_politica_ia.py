@@ -176,3 +176,77 @@ def test_constantes_nao_vazias():
     assert len(PROVEDORES_VALIDOS) > 0
     assert len(CATEGORIAS_TOOLS_VALIDAS) > 0
     assert len(PERMISSOES_PLUGIN_VALIDAS) > 0
+
+
+# ── Isolamento: não publicar promessa que o host não honra (issue #9) ────
+
+
+@pytest.mark.django_db
+def test_publicar_recusa_micro_vm_indisponivel(db, settings):
+    """Publicar exigindo micro-VM sem provedor microVM é recusado (fail-closed)."""
+    from multi_tenant.models import Tenant
+
+    from interface_no_code.services.politica_ia import publicar
+
+    tenant = Tenant.objects.create(name="Empresa Isolamento", active_plan_status="ACTIVE")
+    politica = PoliticaIA.objects.create(tenant=tenant, versao=1, micro_vm_obrigatorio=True)
+    settings.SANDBOX_PROVIDER = "docker"
+
+    with pytest.raises(ValueError, match="Não é possível publicar"):
+        publicar(politica)
+
+    politica.refresh_from_db()
+    assert politica.ativo is False
+
+
+@pytest.mark.django_db
+def test_publicar_libera_quando_nao_exige_isolamento(db, settings):
+    from multi_tenant.models import Tenant
+
+    from interface_no_code.services.politica_ia import publicar
+
+    settings.SANDBOX_PROVIDER = "provedor-inexistente"
+    tenant = Tenant.objects.create(name="Empresa Sem Isolamento", active_plan_status="ACTIVE")
+    politica = PoliticaIA.objects.create(tenant=tenant, versao=1)
+
+    publicada = publicar(politica)
+
+    assert publicada.ativo is True
+
+
+@pytest.mark.django_db
+def test_aplicar_secao_isolamento_recusa_exigencia_indisponivel(db, settings):
+    """A seção não é salva parcialmente quando o isolamento não está disponível."""
+    from django.http import QueryDict
+
+    from interface_no_code.views_ia import _aplicar_secao
+    from multi_tenant.models import Tenant
+
+    tenant = Tenant.objects.create(name="Empresa Seção", active_plan_status="ACTIVE")
+    rascunho = PoliticaIA.objects.create(tenant=tenant, versao=1)
+    settings.SANDBOX_PROVIDER = "docker"
+
+    with pytest.raises(ValueError, match="microvm"):
+        _aplicar_secao(rascunho, "isolamento", QueryDict("micro_vm_obrigatorio=1"))
+
+    assert rascunho.micro_vm_obrigatorio is False
+    assert rascunho.execucao_isolada is False
+
+
+@pytest.mark.django_db
+def test_aplicar_secao_isolamento_aceita_sem_exigencia(db, settings):
+    from django.http import QueryDict
+
+    from interface_no_code.views_ia import _aplicar_secao
+    from multi_tenant.models import Tenant
+
+    tenant = Tenant.objects.create(name="Empresa Seção Livre", active_plan_status="ACTIVE")
+    rascunho = PoliticaIA.objects.create(tenant=tenant, versao=1)
+    # Provedor desconhecido não importa: nada de isolamento foi exigido.
+    settings.SANDBOX_PROVIDER = "provedor-inexistente"
+
+    _aplicar_secao(rascunho, "isolamento", QueryDict("rede_externa_permitida=1"))
+
+    assert rascunho.micro_vm_obrigatorio is False
+    assert rascunho.execucao_isolada is False
+    assert rascunho.rede_externa_permitida is True
