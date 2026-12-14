@@ -162,6 +162,15 @@ details.agent-trace[open] > summary{margin-bottom:.25rem}
     </aside>
 
     <section class="chat-main" aria-label="Conversa">
+        {% if ia_nao_conectada %}
+        <div class="mx-5 mt-4 flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-sm text-ink" role="alert">
+            <span class="ms text-warning" aria-hidden="true">warning</span>
+            <div>
+                <div class="font-semibold">A inteligência artificial ainda não está conectada.</div>
+                <div class="text-xs text-muted mt-1">Peça ao administrador para configurar um provedor e uma chave em Configurações → Modelos de IA.</div>
+            </div>
+        </div>
+        {% endif %}
         {% if active_session %}
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 px-5 py-3 border-b border-line bg-white">
             <div class="flex items-center gap-3 min-w-0">

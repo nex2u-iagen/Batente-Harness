@@ -216,12 +216,12 @@ class TestRunCommandVM:
     """Executa comando na VM via ssh com allowlist."""
 
     def test_run_command_permite_comando_da_allowlist(self, vm_config):
-        from permissoes.interceptador import ALLOWLIST_COMANDOS
+        from permissoes.execucao import ALLOWLIST_INTENCAO
 
         runner = _RunnerFalso(resultado=_mock_ssh_result("saida do comando", 0))
         sandbox = SandboxVM(runner=runner, **vm_config)
 
-        comando = next(iter(ALLOWLIST_COMANDOS))
+        comando = next(iter(ALLOWLIST_INTENCAO))
         resultado = sandbox.run_command("vm-abc123", f"{comando} --version")
 
         assert resultado["exit_code"] == 0
@@ -245,12 +245,12 @@ class TestRunCommandVM:
         sandbox = SandboxVM(runner=runner, **vm_config)
 
         # Caminho dentro da sandbox deve passar
-        resultado = sandbox.run_command("vm-abc123", "python /sandbox/script.py")
+        resultado = sandbox.run_command("vm-abc123", "mkdir /sandbox/script.py")
         assert resultado["exit_code"] == 0
 
         # Caminho fora da sandbox deve ser bloqueado
         with pytest.raises(__import__("permissoes.interceptador", fromlist=["*"]).PermissaoNegada):
-            sandbox.run_command("vm-abc123", "python /etc/passwd")
+            sandbox.run_command("vm-abc123", "mkdir /etc/passwd")
 
 
 class TestDestruirVM:

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Avaliação de segurança: download de artefatos de sessão. | sha256:38055441
+# TRACE: 008-alta-coesao-baixo-acoplamento | Avaliação de segurança: download de artefatos de sessão. | sha256:79e73ce0
 """Avaliação de segurança: download de artefatos de sessão.
 
 Valida autenticação, escopo tenant/sessão, e bloqueio de path fora da sandbox.
@@ -15,6 +15,12 @@ from django.urls import reverse
 from agente_runtime.models import AgentSession, AgentTemplate, SessionArtifact
 from ferramentas.caminhos import raiz_sandbox
 from multi_tenant.models import Department, Employee, GovernanceLevel, Tenant
+
+
+@pytest.fixture(autouse=True)
+def _sandbox_isolada(tmp_path, settings):
+    """Isola os artefatos em tmp_path, sem depender de data/sandbox no host."""
+    settings.SANDBOX_BASE = tmp_path / "sandbox"
 
 
 @pytest.fixture

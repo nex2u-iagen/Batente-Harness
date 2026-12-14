@@ -26,13 +26,14 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from django.conf import settings
 from django.utils import timezone
 
 from permissoes.interceptador import (
     InterceptadorDePermissoes,
+    normalizar_argv,
 )
 from permissoes.models import SandboxInstance
 from permissoes.sandbox import Sandbox, SandboxIndisponivel
@@ -147,13 +148,12 @@ class SandboxVM(Sandbox):
     def run_command(
         self,
         instance_id: str,
-        argv: list[str],
+        command: str | Sequence[str],
         timeout: int = 30,
     ) -> dict:
         """Executa um comando na VM via SSH, validando allowlist e caminho."""
-        InterceptadorDePermissoes.validar_comando(" ".join(argv))
-        for token in argv[1:]:
-            InterceptadorDePermissoes.validar_caminho(token)
+        argv = normalizar_argv(command)
+        InterceptadorDePermissoes.validar_comando(argv)
 
         argv_ssh = self._ssh_opts() + list(argv)
         try:
