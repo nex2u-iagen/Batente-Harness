@@ -63,15 +63,14 @@ issue/PR, `docs/governanca/gestao-branches.md`, ajustes em `docs/setup-leigo/*`,
 
 - 2 commits sobre `dev` antigo; inclui `gunicorn`, que **já está** em
   `pyproject.toml`/`uv.lock` de `main`.
-- `ferramentas/caminhos.py`, `docs/seguranca-sandbox-e-artefatos.md` e
+- `ferramentas/caminhos.py`, `docs/seguranca-sandbox-e-artefatos.md`,
+  `ferramentas/tests/test_session_artifacts_seguranca.py` e
   `interface_no_code/tests/test_session_artifact_download.py` **já existem em
   `main`**; `views/sessao.py` de `main` já tem escopo tenant/sessão e
   `is_relative_to` (linha 201).
-- Único item não presente: `ferramentas/tests/test_session_artifacts_seguranca.py`
-  (141 linhas) — cobre registro de artefato apenas em escrita bem-sucedida,
-  dedupe e não-registro em erro.
-- **Ação:** fechar como *superseded*; se Eli quiser, portar apenas esse teste
-  em PR próprio (é o único ganho real).
+- Nada a portar: o teste de segurança de artefatos já está em `main`
+  (`6077145`).
+- **Ação:** fechar como *superseded*, sem portar nada.
 
 ## Ordem recomendada
 
