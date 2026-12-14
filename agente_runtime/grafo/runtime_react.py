@@ -152,6 +152,10 @@ class RuntimeReact:
             "tenant_id": str(departamento.tenant_id),
             "department_id": str(departamento.id),
             "employee_id": str(sessao.employee_id) if sessao.employee_id else "",
+            # A política é o mapa de autorização também na montagem das tools:
+            # sem ela aqui, o bridge MCP recarregaria (e o guardrail de MCP
+            # ficaria sem a autorização da sessão).
+            "politica_ia": carregar_politica_tenant(str(departamento.tenant_id)),
         }
 
     def _estado_inicial(self, sessao, mensagem_inicial, live_status=None):

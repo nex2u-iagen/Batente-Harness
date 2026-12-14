@@ -182,8 +182,53 @@ def _normalizar_resultado(resultado):
     return resultado
 
 
-def executar(connector, *, nome_ferramenta: str, argumentos: dict, tenant_id: str) -> dict:
-    """Executa uma ferramenta MCP de forma síncrona (abre e fecha a sessão)."""
+def _politica_do_tenant(tenant_id: str) -> dict:
+    """Política ativa do tenant (fail-closed: ``{}`` quando não existe)."""
+    from agente_runtime.grafo.politica_guardrails import carregar_politica_tenant
+
+    return carregar_politica_tenant(tenant_id)
+
+
+def _preset_e_categoria(conector) -> tuple[str, str | None]:
+    """Preset de origem e categoria do conector (``("", None)`` se custom)."""
+    preset = getattr(conector, "preset_origin", None)
+    if preset is None:
+        return "", None
+    return str(preset.pk), preset.categoria or None
+
+
+def _autorizacao_mcp(politica: dict, conector) -> tuple[bool, str]:
+    """Autorização do conector pela seção MCP da política (fail-closed)."""
+    from agente_runtime.grafo.politica_guardrails import verificar_mcp
+
+    preset_id, categoria = _preset_e_categoria(conector)
+    return verificar_mcp({"politica_ia": politica or {}}, preset_id, categoria)
+
+
+def executar(
+    connector,
+    *,
+    nome_ferramenta: str,
+    argumentos: dict,
+    tenant_id: str,
+    politica_ia: dict | None = None,
+) -> dict:
+    """Executa uma ferramenta MCP de forma síncrona (abre e fecha a sessão).
+
+    A política é relida na execução (defesa em profundidade): um vínculo
+    antigo não sobrevive à mudança da política do tenant.
+    """
+    politica = politica_ia if politica_ia is not None else _politica_do_tenant(tenant_id)
+    autorizado, motivo = _autorizacao_mcp(politica, connector)
+    if not autorizado:
+        logger.warning(
+            "MCP bloqueado pela Política de IA | %s/%s | %s",
+            connector.name,
+            nome_ferramenta,
+            motivo,
+        )
+        return {"erro": f"MCP bloqueado pela Política de IA: {motivo}"}
+
     checar_gate_plano(tenant_id)
     inicio = time.monotonic()
     try:
@@ -225,11 +270,16 @@ def testar_conexao(connector, *, tenant_id: str) -> dict:
         return {"status": "erro", "erro": str(exc), "duracao_ms": duracao_ms}
 
 
-def tools_mcp_para_agente(agente, *, tenant_id: str) -> list[StructuredTool]:
+def tools_mcp_para_agente(
+    agente, *, tenant_id: str, politica_ia: dict | None = None
+) -> list[StructuredTool]:
     """Converte as ferramentas MCP vinculadas ao agente em tools LangChain.
 
-    O gate de plano é avaliado uma vez; servidores inativos ou sem
-    permissão são ignorados silenciosamente (não quebram a montagem).
+    A política de IA é o mapa do que pode: entram só os conectores vinculados
+    ao agente **e** liberados pela política ativa (preset/categoria). O gate
+    de plano continua sendo o primeiro crivo; servidor não liberado é ignorado
+    com log (não quebra a montagem). Cada tool sai com metadados de origem
+    para o guardrail de execução não precisar adivinhar a origem pelo nome.
     """
     try:
         checar_gate_plano(tenant_id)
@@ -237,9 +287,21 @@ def tools_mcp_para_agente(agente, *, tenant_id: str) -> list[StructuredTool]:
         logger.info("MCP bloqueado pelo plano do tenant %s", tenant_id)
         return []
 
-    conectores = agente.mcp_servers.filter(is_active=True)
+    politica = politica_ia if politica_ia is not None else _politica_do_tenant(tenant_id)
+
     tools: list[StructuredTool] = []
-    for conector in conectores:
+    for conector in agente.mcp_servers.filter(is_active=True):
+        autorizado, motivo = _autorizacao_mcp(politica, conector)
+        if not autorizado:
+            logger.info("MCP '%s' inativo pela Política de IA: %s", conector.name, motivo)
+            continue
+        preset_id, categoria = _preset_e_categoria(conector)
+        metadata = {
+            "tool_category": "mcp",
+            "tool_origin": "mcp",
+            "mcp_preset_id": preset_id,
+            "mcp_categoria": categoria,
+        }
         prefixo = f"mcp_{slugificar(conector.name)}"
         try:
             ferramentas = asyncio.run(_listar_async(conector))
@@ -256,6 +318,7 @@ def tools_mcp_para_agente(agente, *, tenant_id: str) -> list[StructuredTool]:
                     name=nome,
                     description=(getattr(ferramenta, "description", "") or ""),
                     args_schema=getattr(ferramenta, "args_schema", None),
+                    metadata=dict(metadata),
                 )
             )
     return tools

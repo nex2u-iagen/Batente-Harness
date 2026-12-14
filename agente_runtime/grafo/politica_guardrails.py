@@ -243,6 +243,8 @@ def verificar_mcp(estado: dict, preset_id: str, categoria: str | None = None) ->
     - Se mcp_habilitado for False → bloqueado.
     - Se o preset estiver na lista de proibidos → bloqueado (prevalece).
     - Se houver lista de presets permitidos e o preset não estiver nela → bloqueado.
+    - Com lista de permitidos, conector sem preset de origem não é identificável
+      → bloqueado (não dá para provar que está autorizado).
     - Se categoria for informada e não estiver nas categorias permitidas → bloqueado.
     """
     politica = estado.get("politica_ia") or {}
@@ -255,6 +257,8 @@ def verificar_mcp(estado: dict, preset_id: str, categoria: str | None = None) ->
         return False, f"MCP '{preset_id}' está na lista de presets proibidos pela política."
 
     permitidos = politica.get("mcp_presets_permitidos", [])
+    if permitidos and not preset_id:
+        return False, "Conector MCP sem preset de origem é inidentificável pela política."
     if permitidos and preset_id not in permitidos:
         return False, f"MCP '{preset_id}' não está na lista de presets autorizados pela política."
 
@@ -264,6 +268,29 @@ def verificar_mcp(estado: dict, preset_id: str, categoria: str | None = None) ->
             return False, f"Categoria MCP '{categoria}' não está autorizada pela política."
 
     return True, ""
+
+
+def verificar_autorizacao_tool(
+    estado: dict, nome_tool: str, metadata: dict | None = None
+) -> tuple[bool, str]:
+    """Despacha a autorização de execução pela origem declarada da tool.
+
+    A política é um mapa: cada origem é autorizada pela sua própria seção.
+    - Tool MCP (prefixo ``mcp_``/``mcp.``) → seção MCP (preset + categoria).
+      Sem metadados de origem falha fechado: uma tool forjada com nome
+      ``mcp_*`` não herda a liberação do interruptor global.
+    - Demais tools → regra nominal/categoria (``verificar_tool``).
+    """
+    metadata = metadata or {}
+    if nome_tool.startswith(("mcp_", "mcp.")):
+        if metadata.get("tool_origin") != "mcp":
+            return False, f"Tool '{nome_tool}' MCP sem metadados de origem (fail-closed)."
+        return verificar_mcp(
+            estado,
+            str(metadata.get("mcp_preset_id") or ""),
+            metadata.get("mcp_categoria") or None,
+        )
+    return verificar_tool(estado, nome_tool, metadata.get("tool_category"))
 
 
 def verificar_tool_os_arquivo(estado: dict, nome_tool: str) -> tuple[bool, str]:
