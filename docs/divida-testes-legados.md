@@ -69,3 +69,32 @@ Origem: run `48987875153` do CI (Postgres, suíte completa). **40 testes**.
 
 Cada grupo acima deve virar uma issue com o motivo e o critério de aceite. A
 meta é zerar o baseline; até lá, o ratchet garante que o número só cai.
+
+## Pagamento parcial (14/12/2026) — 40 → 1
+
+O PR `fix/testes-vermelhos-preexistentes` (feature 037) pagou 39 das 40 dívidas.
+O que era "teste desatualizado" revelou **dois bugs de produção**, corrigidos na
+mesma entrega:
+
+| Grupo pago | Como |
+|---|---|
+| Allowlist MCP (18) | `mcp_stdio` passou a reusar só a camada de segurança de argv (metacaractere/atribuição de env). A allowlist de binário e a raiz `/sandbox` do contêiner não se aplicam a binários e caminhos do host — era isso que bloqueava todo servidor MCP (inclusive `python` absoluto). |
+| Sandbox / permissões (6) | `run_command` aceita string (contrato da interface) e normaliza com `shlex`, em vez de iterar caracteres (`Binário 'r'`). `PermissaoNegada` virou uma classe única: o interceptador reusa a de `permissoes.execucao`, então o `except` volta a capturar. |
+| Departamento `Geral` (5) | Já passavam com o ambiente do CI (`DEBUG=True`); a falha local era o `.env` com `DEBUG=False` forçando Redis. `settings/dev.py` agora fixa `CACHES` locmem. |
+| `test_gestao` legado (4) | Contrato real: `api_key` obrigatória no modelo LLM, BYOK sem orçamento (plano único ilimitado), DNS do conector MCP mockado e aviso de IA não conectada restaurado no template. |
+| `test_resolver_caminho` (2) | Mesma causa do grupo `Geral` (cache/Redis); passam com o ambiente do CI. |
+| Seed de presets (1) | Passou com o Postgres de teste e o ambiente do CI. |
+| `test_pl2338_nao_e_lei` (3 de 4) | Docs de governança reescritos; restou o auto-match do próprio arquivo de teste (ver abaixo). |
+
+### Dívida restante (1)
+
+`tests/test_pl2338_nao_e_lei.py::test_nao_afirma_pl_2338_como_lei[tests/test_pl2338_nao_e_lei.py]`
+— o teste varre o repo e **casa com a própria docstring**, que cita os padrões
+proibidos para negá-los, e o regex `PL\s+2338.*Lei` (IGNORECASE) casa frases
+legítimas como "projeto de lei".
+
+`tests/**` não está em `allowedPaths` do `.reversa/reversa-config.json`, então a
+correção (regex específico de "Lei 15.160" + autoexclusão do próprio arquivo)
+está pronta em `_reversa_forward/037-correcoes-prs-e-testes-vermelhos/tdd.md`
+(T07-B) e aguarda autorização de escrita.
+
