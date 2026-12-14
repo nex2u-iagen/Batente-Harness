@@ -366,12 +366,23 @@ def retry_sessao(request, session_id):
     if not ultima_msg_usuario:
         return redirect("interface_no_code:chat_agente_sessao", session_id=session_id)
 
+    # Defesa em profundidade (issue #19): a mensagem armazenada já passou
+    # pelo guardrail no ingresso, mas o retry é uma nova porta de execução —
+    # revalida antes de disparar a task.
+    revalidacao = validar_input_completo(ultima_msg_usuario, [])
+    if not revalidacao.valido:
+        from django.contrib import messages as dj_messages
+
+        for motivo in revalidacao.motivos:
+            dj_messages.error(request, motivo)
+        return redirect("interface_no_code:chat_agente_sessao", session_id=session_id)
+
     # T126: claim CAS FAILED -> RUNNING (double-click não dispara 2 tasks)
     if not reabrir_para_retry(sessao.id):
         return redirect("interface_no_code:chat_agente_sessao", session_id=session_id)
 
     sid = str(sessao.id)
-    transaction.on_commit(lambda: executar_sessao.delay(sid, ultima_msg_usuario))
+    transaction.on_commit(lambda: executar_sessao.delay(sid, revalidacao.texto_limpo))
     return redirect("interface_no_code:chat_agente_sessao", session_id=session_id)
 
 

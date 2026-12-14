@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | RuntimeReact refatorado: cache + batch + nodes | sha256:d194a654
+# TRACE: 008-alta-coesao-baixo-acoplamento | RuntimeReact refatorado: cache + batch + nodes | sha256:faaf8b29
 """RuntimeReact refatorado: usa nodes class-based, GraphCache e BatchLiveStatus.
 
 Mantém API pública idêntica para compatibilidade.
@@ -7,7 +7,6 @@ Mantém API pública idêntica para compatibilidade.
 from __future__ import annotations
 
 import logging
-import weakref
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import Command
@@ -300,6 +299,14 @@ class RuntimeReact:
                 # ── Falhas de ferramenta: contador reiniciado por input ──
                 "falhas_tool": {},
                 "max_falhas_tool": regras.get("max_falhas_tool", 3),
+                # ── Guardrails de saída: estado transitório por input ──
+                # Sem o reset, uma quarentena do input anterior deixaria o
+                # contador em 1 e a próxima resposta legítima seria recusada
+                # (issue #24).
+                "verificacao_proativa_falhas": 0,
+                "output_filter_bloqueado": False,
+                "output_filter_motivos": [],
+                "output_filter_tentativas": 0,
             }
         )
         return estado
@@ -342,9 +349,7 @@ class RuntimeReact:
 
         # Obtém grafo do cache (compila 1x por fingerprint de tools + model_builder + blueprint)
         blueprint = sessao.agent_template.blueprint or "react_loop"
-        grafo = GraphCache.get_or_build(
-            tools, weakref.ref(self), self.model_builder, blueprint=blueprint
-        )
+        grafo = GraphCache.get_or_build(tools, self, self.model_builder, blueprint=blueprint)
         config = configuracao_thread(str(sessao.id))
         resultado = grafo.invoke(estado, config=config)
 
@@ -444,9 +449,7 @@ class RuntimeReact:
         contexto = self._contexto(sessao)
         tools = montar_tools(sessao.agent_template, contexto)
         blueprint = sessao.agent_template.blueprint or "react_loop"
-        grafo = GraphCache.get_or_build(
-            tools, weakref.ref(self), self.model_builder, blueprint=blueprint
-        )
+        grafo = GraphCache.get_or_build(tools, self, self.model_builder, blueprint=blueprint)
         config = configuracao_thread(str(sessao.id))
 
         # Live status para retomada
