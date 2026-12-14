@@ -74,6 +74,14 @@ class EstadoReact(TypedDict):
     # repetir a mesma chamada sem sucesso (loop infinito de erro).
     falhas_tool: dict[str, int]
     max_falhas_tool: int
+    # ── Guardrails de saída (issue #24) ──────────────────────────────
+    # Declarados no schema porque o LangGraph descarta chaves não
+    # declaradas: sem isto, o roteamento por ``verificacao_proativa_falhas``
+    # e o marcador de bloqueio nunca chegavam ao grafo.
+    verificacao_proativa_falhas: int
+    output_filter_bloqueado: bool
+    output_filter_motivos: list[str]
+    output_filter_tentativas: int
 
 
 def _requer_aprovacao(nome: str, estado: dict | None = None) -> bool:
@@ -353,10 +361,23 @@ def _texto_conteudo(conteudo) -> str:
 
 def _serializar_estado(estado: dict) -> dict:
     dados = dict(estado)
+    # Estado transitório do output filter (issue #24): não é histórico e,
+    # se persistido, contaminaria o próximo input do usuário.
+    for chave in (
+        "verificacao_proativa_falhas",
+        "output_filter_bloqueado",
+        "output_filter_motivos",
+        "output_filter_tentativas",
+    ):
+        dados.pop(chave, None)
     originais = estado.get("messages") or []
     dados["messages"] = []
     for m in originais:
         if getattr(m, "type", None) == "system":
+            continue
+        # Mensagens internas do harness (ex.: placeholder de quarentena do
+        # output filter e feedback de correção) nunca vão para a UI.
+        if (getattr(m, "additional_kwargs", None) or {}).get("mira_interno"):
             continue
 
         conteudo = _texto_conteudo(getattr(m, "content", ""))
@@ -508,6 +529,7 @@ def _ultima_ai_final(resultado: dict):
             if getattr(m, "type", "") == "ai"
             and getattr(m, "content", "")
             and not getattr(m, "tool_calls", None)
+            and not (getattr(m, "additional_kwargs", None) or {}).get("mira_interno")
         ),
         None,
     )

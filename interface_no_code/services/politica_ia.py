@@ -391,7 +391,25 @@ def criar_rascunho(tenant_id, usuario=None) -> PoliticaIA:
 
 
 def publicar(politica: PoliticaIA, usuario=None) -> PoliticaIA:
-    """Marca a política como ativa, desativando versões anteriores do tenant."""
+    """Marca a política como ativa, desativando versões anteriores do tenant.
+
+    Fail-closed (issue #9): não publica exigência de micro-VM/execução
+    isolada que o ambiente não consegue honrar — o runtime bloquearia as
+    tools sensíveis, então a promessa não pode ser ativada silenciosamente.
+    """
+    from permissoes.sandbox import SandboxIndisponivel, validar_isolamento_disponivel
+
+    try:
+        validar_isolamento_disponivel(
+            micro_vm=politica.micro_vm_obrigatorio,
+            execucao_isolada=politica.execucao_isolada,
+        )
+    except SandboxIndisponivel as exc:
+        raise ValueError(
+            f"Não é possível publicar a política: {exc} "
+            "Desmarque a exigência de isolamento ou configure a sandbox."
+        ) from exc
+
     PoliticaIA.objects.filter(tenant=politica.tenant, ativo=True).update(ativo=False)
     politica.ativo = True
     politica.atualizado_por = usuario

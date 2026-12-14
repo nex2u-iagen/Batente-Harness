@@ -2,7 +2,7 @@
 
 > Identificador: `008-alta-coesao-baixo-acoplamento`
 > Data: `2026-09-21`
-> Total de arquivos mapeados: **726** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
+> Total de arquivos mapeados: **728** (exceto tooling do Reversa, node_modules e migrations — mesma fronteira do ruff)
 
 ---
 
@@ -1017,3 +1017,5 @@
 ## Cobertura Completa (sync automático)
 
 | `agente_runtime/grafo/output_filter.py` | Output filter de defesa em profundidade para injeção indireta via RAG. | — | — | Não | — |
+| `agente_runtime/grafo/tests/test_output_filter.py` | Testes do output filter de defesa em profundidade (issue #24). | — | — | Não | — |
+| `agente_runtime/grafo/tests/test_sandbox_politica.py` | Testes do isolamento obrigatório da Política de IA (issue #9). | — | — | Não | — |
