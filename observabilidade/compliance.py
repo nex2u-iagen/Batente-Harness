@@ -58,6 +58,11 @@ def _sanitizar_item(valor):
     return valor
 
 
+def sanitizar_dados(valor):
+    """Mascara CPF em texto/estruturas aninhadas (reaproveita regra LGPD unica)."""
+    return _sanitizar_item(valor)
+
+
 def anonymizar_logs(tenant_id: str, dias: int = 90) -> int:
     """Anonimiza dados pessoais dos logs (Art. 15 LGPD).
 
@@ -128,6 +133,7 @@ def exportar_dados(tenant_id: str) -> dict:
         Dict com todos os dados do tenant
     """
     from agente_runtime.models import AgentTraceEvent, CustoRecurso
+    from auditoria.models import TransacaoFinanceira
     from memoria_agentica.models import MemoriaNota, SessaoMemoria
 
     return {
@@ -179,6 +185,31 @@ def exportar_dados(tenant_id: str) -> dict:
                 "procedimento_id",
             )
         ),
+        "transacoes_financeiras": list(
+            TransacaoFinanceira.objects.filter(tenant_id=tenant_id).values(
+                "id",
+                "department_id",
+                "session_id",
+                "execution_request_id",
+                "ferramenta",
+                "operacao",
+                "valor",
+                "moeda",
+                "destinatario_nome",
+                "destinatario_documento",
+                "destinatario_chave",
+                "descricao",
+                "payload_proposto",
+                "status",
+                "aprovador_id",
+                "aprovado_em",
+                "motivo_decisao",
+                "resultado_resumo",
+                "protocolo_externo",
+                "created_at",
+                "updated_at",
+            )
+        ),
     }
 
 
@@ -190,7 +221,7 @@ def _consultas_retencao(tenant_id: str, *, corte_operacional, corte_auditoria) -
     (PL 2338) usam o prazo de retenção completa, não o operacional.
     """
     from agente_runtime.models import AgentSession, AgentTraceEvent, CustoRecurso, SessionStep
-    from auditoria.models import SessionIO
+    from auditoria.models import SessionIO, TransacaoFinanceira
     from memoria_agentica.models import DreamingJob, MemoriaNota
     from multi_tenant.models import ApprovalRecord, ExecutionAuditRecord
     from rag.models import RagChunkSelecionado, RagTrilhaConsulta
@@ -225,6 +256,11 @@ def _consultas_retencao(tenant_id: str, *, corte_operacional, corte_auditoria) -
         ),
         "aprovacoes": ApprovalRecord.objects.filter(
             execution_request__tenant_id=tenant_id,
+            created_at__lt=corte_auditoria,
+        ),
+        # Trilha financeira: auditoria PL 2338 (prazo completo).
+        "transacoes_financeiras": TransacaoFinanceira.objects.filter(
+            tenant_id=tenant_id,
             created_at__lt=corte_auditoria,
         ),
         # Trilhas de rastreamento RAG (auditoria de decisão de IA)

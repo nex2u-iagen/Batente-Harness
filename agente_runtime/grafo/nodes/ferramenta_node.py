@@ -166,6 +166,13 @@ class FerramentaNode(BaseNode):
 
         duracao_tool = int((time.monotonic() - inicio_tool) * 1000)
         self._logar_execucao(estado, nome, args, conteudo, duracao_tool)
+        # Trilha financeira: conclui a transação aprovada pelo humano com o
+        # resultado real. A função só age quando existe transação aprovada
+        # para a sessão/ferramenta; bloqueios, tool inexistente e falha real
+        # fecham a trilha como falha em vez de deixá-la presa em "aprovada".
+        self._registrar_resultado_financeiro(
+            estado, nome, sucesso=autorizada and not resultado_eh_erro, resumo=conteudo
+        )
 
         # Live status: tool step. O status vem do sinal explícito, nunca de
         # heurística sobre o texto (um sucesso pode citar "erro").
@@ -219,6 +226,22 @@ class FerramentaNode(BaseNode):
         if thought_signature:
             mensagem_kwargs["additional_kwargs"] = {"thought_signature": thought_signature}
         return ToolMessage(**mensagem_kwargs)
+
+    def _registrar_resultado_financeiro(
+        self, estado: EstadoReact, nome: str, *, sucesso: bool, resumo: str
+    ) -> None:
+        """Fecha a transação financeira da sessão (best-effort)."""
+        try:
+            from auditoria.services.financeiro import registrar_resultado
+
+            registrar_resultado(
+                session_id=estado.get("session_id"),
+                nome_tool=nome,
+                sucesso=sucesso,
+                resumo_resultado=resumo,
+            )
+        except Exception as exc:  # noqa: BLE001 — auditoria não derruba execução
+            logger.warning("Falha ao registrar resultado financeiro de %s: %s", nome, exc)
 
     def _executar_ferramenta(
         self,

@@ -11,6 +11,56 @@
     <a href="{% url 'auditoria:relatorio_custos' %}" class="px-4 py-2 bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-semibold rounded-lg transition-colors">Relatorio de Custos</a>
 </div>
 
+<div class="bg-surface-container-lowest border border-border-muted rounded-xl p-4 mb-6 shadow-sm">
+    <h3 class="font-body-md font-semibold text-on-surface mb-1">Movimentações financeiras observadas</h3>
+    <p class="font-body-sm text-on-surface-variant mb-3">Trilha de traces financeiros e transações com aprovação humana (destinatário e valor validados).</p>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-2">Transações recentes</h4>
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="border-b border-border-muted text-[10px] uppercase text-on-surface-variant">
+                            <th class="p-1 text-left">Data</th>
+                            <th class="p-1 text-left">Operação</th>
+                            <th class="p-1 text-left">Destinatário</th>
+                            <th class="p-1 text-left">Valor</th>
+                            <th class="p-1 text-left">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in transacoes_financeiras %}
+                        <tr class="border-b border-border-muted/50">
+                            <td class="p-1 whitespace-nowrap">{{ t.created_at|date:"d/m H:i" }}</td>
+                            <td class="p-1">{{ t.operacao }}</td>
+                            <td class="p-1 max-w-[140px] truncate">{{ t.destinatario_nome|default:t.destinatario_chave|default:t.destinatario_documento|default:"-" }}</td>
+                            <td class="p-1 whitespace-nowrap">{{ t.valor|default:"—" }} {{ t.moeda }}</td>
+                            <td class="p-1">{{ t.get_status_display }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="p-2 text-on-surface-variant">Nenhuma transação registrada.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant mb-2">Eventos de trace financeiro</h4>
+            <ul class="space-y-1 text-xs">
+                {% for e in eventos_financeiros %}
+                <li class="border-b border-border-muted/50 pb-1">
+                    <span class="text-on-surface-variant">{{ e.created_at|date:"d/m H:i" }}</span>
+                    <span class="font-semibold text-on-surface">{{ e.detalhe.evento|default:e.tipo }}</span>
+                    {% if e.detalhe.ferramenta %}<span class="text-on-surface-variant"> · {{ e.detalhe.ferramenta }}</span>{% endif %}
+                </li>
+                {% empty %}
+                <li class="text-on-surface-variant">Nenhum evento financeiro registrado.</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+</div>
+
 {% if phoenix_habilitado %}
     <div class="bg-surface-container-lowest border border-border-muted rounded-xl p-4 mb-6 shadow-sm">
         <h3 class="font-body-md font-semibold text-on-surface mb-2">Phoenix</h3>

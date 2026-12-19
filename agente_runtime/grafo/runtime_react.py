@@ -562,7 +562,14 @@ class RuntimeReact:
             )
 
     def _registrar_execucao_aprovacao(self, estado, exigidas):
-        from multi_tenant.models import MachineInstance, PolicyRule, ResourceScope
+        from agente_runtime.models import AgentSession
+        from auditoria.services.financeiro import (
+            detectar_operacao_financeira,
+            marcar_rejeitada_por_bloqueio,
+            registrar_proposta,
+            resolver_connector,
+        )
+        from multi_tenant.models import ExecutionRequest, MachineInstance, PolicyRule, ResourceScope
         from multi_tenant.services import ExecutionBroker
 
         departamento = None
@@ -594,6 +601,16 @@ class RuntimeReact:
         if not tenant or not departamento or not user:
             return []
 
+        sessao = (
+            AgentSession.objects.select_related(
+                "agent_template__department", "employee__department"
+            )
+            .filter(pk=estado.get("session_id"))
+            .first()
+            if estado.get("session_id")
+            else None
+        )
+
         machine, _ = MachineInstance.objects.get_or_create(
             tenant=tenant,
             user=user,
@@ -605,6 +622,9 @@ class RuntimeReact:
         for chamada in exigidas:
             nome = chamada.get("name", "")
             args = chamada.get("args", {}) or {}
+            connector = resolver_connector(sessao, nome) if sessao is not None else None
+            resumo_financeiro = detectar_operacao_financeira(nome, args, connector)
+            requer_financeiro = resumo_financeiro is not None
 
             # T132 no resume: o gate é re-executado com a decisão humana, mas o
             # pedido do ciclo interrompido NÃO pode ser duplicado — um pedido
@@ -612,27 +632,53 @@ class RuntimeReact:
             # humano acabou de aprovar. Reaproveita o pedido pendente da sessão.
             pendente = None
             if estado.get("session_id"):
-                from multi_tenant.models import ExecutionRequest
-
                 pendente = (
                     ExecutionRequest.objects.filter(
                         session_id=estado["session_id"],
                         action=nome,
-                        # `approved` entra porque o `retomar` registra a decisão
-                        # no broker ANTES de re-invocar o grafo: o pedido do ciclo
-                        # já está decidido e deve ser reaproveitado, não duplicado.
-                        status__in=["pending_policy", "pending_human", "approved"],
+                        # `approved`/`denied` entram porque o `retomar` registra
+                        # a decisão no broker ANTES de re-invocar o grafo: o
+                        # pedido do ciclo já está decidido e deve ser
+                        # reaproveitado, nunca duplicado (nem nova transação).
+                        status__in=["pending_policy", "pending_human", "approved", "denied"],
                     )
                     .order_by("-created_at")
                     .first()
                 )
             if pendente is not None:
+                motivo_pendente = ""
+                if pendente.status == "denied":
+                    from multi_tenant.models import ApprovalRecord
+
+                    ultima_negacao = (
+                        ApprovalRecord.objects.filter(execution_request=pendente, approved=False)
+                        .order_by("-created_at")
+                        .first()
+                    )
+                    motivo_pendente = str(getattr(ultima_negacao, "reason", "") or "Pedido negado.")
+                elif requer_financeiro and isinstance(pendente.payload, dict):
+                    if "financeiro" not in pendente.payload:
+                        pendente.payload = {
+                            **pendente.payload,
+                            "financeiro": resumo_financeiro.para_dict(),
+                        }
+                        pendente.save(update_fields=["payload"])
+                    if sessao is not None:
+                        registrar_proposta(
+                            session=sessao,
+                            execution_request_id=str(pendente.id),
+                            nome_tool=nome,
+                            args=args,
+                            connector=connector,
+                            resumo=resumo_financeiro,
+                        )
                 registros.append(
                     {
                         "tool": nome,
                         "status": pendente.status,
                         "request_id": str(pendente.id),
-                        "reason": str(getattr(pendente, "decision_reason", "") or ""),
+                        "reason": motivo_pendente
+                        or str(getattr(pendente, "decision_reason", "") or ""),
                         "reaproveitado": True,
                     }
                 )
@@ -640,7 +686,7 @@ class RuntimeReact:
 
             # T131: gate unico (registry + REST/plugins); obter_ferramenta()
             # quebraria com FerramentaNaoEncontrada para fontes dinâmicas.
-            requer = _requer_aprovacao(nome, estado)
+            requer = _requer_aprovacao(nome, estado) or requer_financeiro
             scope, _ = ResourceScope.objects.get_or_create(
                 tenant=tenant,
                 resource_id=f"tool:{nome}:{tenant.id}",
@@ -654,7 +700,7 @@ class RuntimeReact:
                     "allow_write": True,
                 },
             )
-            PolicyRule.objects.get_or_create(
+            regra, _criada = PolicyRule.objects.get_or_create(
                 tenant=tenant,
                 resource_scope=scope,
                 department=departamento,
@@ -664,12 +710,29 @@ class RuntimeReact:
                     "decision": "require_approval" if requer else "allow",
                     "risk_level": "high" if requer else "low",
                     "reason": (
-                        "Ação mutável que exige aprovação humana."
+                        "Movimentação de dinheiro exige aprovação humana validando "
+                        "destinatário e valor."
+                        if requer_financeiro
+                        else "Ação mutável que exige aprovação humana."
                         if requer
                         else "Ação permitida dentro do escopo local do departamento."
                     ),
                 },
             )
+            # Regra permissiva pré-existente não pode tirar a exigência
+            # financeira; regra de negação explícita é preservada.
+            if not _criada and requer_financeiro and regra.decision == "allow":
+                regra.decision = "require_approval"
+                regra.risk_level = "high"
+                regra.reason = (
+                    "Movimentação de dinheiro exige aprovação humana validando "
+                    "destinatário e valor."
+                )
+                regra.save(update_fields=["decision", "risk_level", "reason"])
+            payload = {"tool": nome, "args": args, "session_id": estado.get("session_id")}
+            if requer_financeiro:
+                payload["financeiro"] = resumo_financeiro.para_dict()
+                payload["requer_aprovacao_humana"] = True
             resposta = ExecutionBroker().dispatch(
                 tenant=tenant,
                 user=user,
@@ -677,14 +740,29 @@ class RuntimeReact:
                 machine=machine,
                 action=nome,
                 resource_scope=scope,
-                payload={"tool": nome, "args": args, "session_id": estado.get("session_id")},
+                payload=payload,
                 session=estado.get("session_id"),
             )
+            request_id = resposta.get("request_id")
+            if requer_financeiro and request_id and sessao is not None:
+                registrar_proposta(
+                    session=sessao,
+                    execution_request_id=str(request_id),
+                    nome_tool=nome,
+                    args=args,
+                    connector=connector,
+                    resumo=resumo_financeiro,
+                )
+                if str(resposta.get("status") or "") in {"denied", "forbidden"}:
+                    marcar_rejeitada_por_bloqueio(
+                        execution_request_id=str(request_id),
+                        motivo=str(resposta.get("reason") or "Bloqueada pela política."),
+                    )
             registros.append(
                 {
                     "tool": nome,
                     "status": resposta.get("status"),
-                    "request_id": resposta.get("request_id"),
+                    "request_id": request_id,
                     "reason": resposta.get("reason"),
                 }
             )

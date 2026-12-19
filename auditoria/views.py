@@ -274,6 +274,7 @@ def dashboard_auditoria(request):
 
     from a2a_hub.models import A2aDelegationLog
     from agente_runtime.models import AgentSession, CustoRecurso
+    from auditoria.models import TransacaoFinanceira
     from ferramentas.models import ToolCallLog
     from interface_no_code.models import ApprovalRequest
     from mcp_hub.models import McpActivationLog
@@ -420,6 +421,16 @@ def dashboard_auditoria(request):
         created_at__gte=inicio,
     ).count()
 
+    # Trilha financeira auditável (PL 2338 / aprovação humana de pagamentos)
+    transacoes_financeiras = list(
+        TransacaoFinanceira.objects.filter(
+            tenant=tenant,
+            created_at__gte=inicio,
+        )
+        .select_related("department", "aprovador")
+        .order_by("-created_at")[:20]
+    )
+
     # Score de conformidade
     conformidade = _calcular_score_conformidade(tenant)
 
@@ -450,6 +461,7 @@ def dashboard_auditoria(request):
             "total_mcp_ativacoes": total_mcp_ativacoes,
             "total_a2a_delegacoes": total_a2a_delegacoes,
             "total_skill_events": total_skill_events,
+            "transacoes_financeiras": transacoes_financeiras,
             "conformidade": conformidade,
             "agentes": agentes,
             "departamentos": departamentos,

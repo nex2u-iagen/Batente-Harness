@@ -359,9 +359,17 @@
                                     <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-surface-container-low text-on-surface-variant {% if preset.is_system_base %}text-primary border border-primary/30{% endif %}">{{ preset.categoria }}{% if preset.is_system_base %} · base{% endif %}</span>
                                 </div>
                                 <p class="text-sm text-on-surface-variant mt-1 line-clamp-2">{{ preset.descricao }}</p>
-                                {% if preset.requires_api_key %}
-                                <span class="text-[10px] text-warning-ink mt-1 font-semibold inline-block">Requer API key</span>
-                                {% endif %}
+                                <div class="flex flex-wrap gap-1.5 mt-1">
+                                    {% if preset.oauth_nativo %}
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-semibold">OAuth nativo</span>
+                                    {% endif %}
+                                    {% if preset.requires_api_key %}
+                                    <span class="text-[10px] text-warning-ink font-semibold">Requer API key</span>
+                                    {% endif %}
+                                    {% if preset.categoria == 'financeiro' %}
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-warning-amber/10 text-warning-ink font-semibold">Pagamentos exigem aprovação humana (destinatário + valor)</span>
+                                    {% endif %}
+                                </div>
                             </div>
                         </label>
                         {% empty %}

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `inbox_aprovacao`, `decidir_aprovacao` | sha256:8b44b3bf
+# TRACE: 008-alta-coesao-baixo-acoplamento | `inbox_aprovacao`, `decidir_aprovacao` | sha256:6cfacdf7
 """Views de inbox de aprovações e decisões.
 
 Este módulo contém views para o inbox de aprovações: listagem, aprovação, rejeição e edição.
@@ -11,6 +11,7 @@ import json
 import logging
 from types import SimpleNamespace
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import redirect, render
@@ -41,6 +42,62 @@ def _agendar_retomada(session_id, decisao: dict) -> None:
         retomar_sessao.delay(str(session_id), decisao)
 
     transaction.on_commit(_agendar)
+
+
+def _payload_editado_de(request) -> tuple[dict | None, str]:
+    """Lê ``novo_payload`` do POST e devolve ``(payload, erro)``."""
+    novo_payload = request.POST.get("novo_payload")
+    if not novo_payload:
+        return None, ""
+    try:
+        payload_parsed = json.loads(novo_payload)
+    except json.JSONDecodeError:
+        return None, "Payload editado não é um JSON válido."
+    if not isinstance(payload_parsed, dict):
+        return None, "Payload editado precisa ser um objeto JSON."
+    return payload_parsed, ""
+
+
+def _validar_confirmacao_financeira(
+    request, execution_request, payload_editado: dict | None = None
+) -> bool:
+    """Exige confirmação explícita de destinatário e valor em pedido financeiro.
+
+    Quando há payload editado, valida o **novo** payload (não o antigo): o
+    humano precisa confirmar exatamente quem recebe e quanto antes de aprovar.
+
+    Retorna ``True`` quando não é financeiro ou quando a confirmação é válida;
+    caso contrário registra a mensagem de erro e devolve ``False``.
+    """
+    payload_original = (
+        execution_request.payload if isinstance(execution_request.payload, dict) else {}
+    )
+    era_financeiro = isinstance(payload_original.get("financeiro"), dict)
+    payload = payload_editado if isinstance(payload_editado, dict) else payload_original
+    dados_financeiros = payload.get("financeiro")
+    if not era_financeiro and not isinstance(dados_financeiros, dict):
+        return True
+    if era_financeiro and not isinstance(dados_financeiros, dict):
+        messages.error(
+            request,
+            "Não é possível aprovar: os dados financeiros do pedido foram removidos.",
+        )
+        return False
+    from auditoria.services.financeiro import validar_payload_financeiro
+
+    ok, motivo = validar_payload_financeiro(payload)
+    if not ok:
+        messages.error(request, f"Não é possível aprovar: {motivo}")
+        return False
+    confirmado = str(request.POST.get("confirmar_financeiro") or "").strip().lower()
+    if confirmado not in {"1", "sim", "true", "on"}:
+        messages.error(
+            request,
+            "Confirme explicitamente que revisou o destinatário e o valor da "
+            "movimentação financeira antes de aprovar.",
+        )
+        return False
+    return True
 
 
 @login_required
@@ -149,6 +206,18 @@ def decidir_aprovacao(request, request_id, acao):
             )
             return redirect("interface_no_code:inbox_aprovacao")
 
+        payload_parsed = None
+        if acao == "editar":
+            payload_parsed, erro_payload = _payload_editado_de(request)
+            if erro_payload:
+                messages.error(request, erro_payload)
+                return redirect("interface_no_code:inbox_aprovacao")
+
+        if acao in {"aprovar", "editar"} and not _validar_confirmacao_financeira(
+            request, execution_request, payload_parsed
+        ):
+            return redirect("interface_no_code:inbox_aprovacao")
+
         feedback = request.POST.get("feedback", "")
         broker = ExecutionBroker()
         payload_editado = None
@@ -167,7 +236,13 @@ def decidir_aprovacao(request, request_id, acao):
                 reason=feedback or "Rejeitado pelo supervisor no inbox.",
             )
         elif acao == "editar":
-            novo_payload = request.POST.get("novo_payload")
+            # O broker valida o payload que o humano está aprovando; por isso
+            # o payload editado é gravado ANTES da decisão (e restaurado se a
+            # decisão não for aprovada).
+            payload_anterior = execution_request.payload
+            if payload_parsed is not None:
+                execution_request.payload = payload_parsed
+                execution_request.save(update_fields=["payload"])
             resultado = broker.approve_request(
                 execution_request_id=str(execution_request.id),
                 approver=request.user,
@@ -175,16 +250,18 @@ def decidir_aprovacao(request, request_id, acao):
                 reason=feedback or "Payload ajustado e aprovado pelo supervisor.",
             )
             if (
+                resultado.get("status") != "approved" or resultado.get("idempotent")
+            ) and payload_parsed is not None:
+                # Negado, proibido ou pedido já decidido: o payload editado não
+                # pode sobreviver a uma decisão que não o aprovou.
+                execution_request.payload = payload_anterior
+                execution_request.save(update_fields=["payload"])
+            elif (
                 resultado.get("status") == "approved"
-                and novo_payload
+                and payload_parsed is not None
                 and not resultado.get("idempotent")
             ):
-                try:
-                    payload_editado = json.loads(novo_payload)
-                except json.JSONDecodeError:
-                    payload_editado = {"novo_payload": novo_payload}
-                execution_request.payload = payload_editado
-                execution_request.save(update_fields=["payload"])
+                payload_editado = payload_parsed
         else:
             return redirect("interface_no_code:inbox_aprovacao")
 

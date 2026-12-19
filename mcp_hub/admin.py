@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Admin do MCP Hub. | sha256:7cd1eca1
+# TRACE: 008-alta-coesao-baixo-acoplamento | Admin do MCP Hub. | sha256:1367afae
 """Admin do MCP Hub."""
 
 from django.contrib import admin
@@ -8,8 +8,21 @@ from mcp_hub.models import McpActivationLog, McpPreset, McpServerConnector
 
 @admin.register(McpPreset)
 class McpPresetAdmin(admin.ModelAdmin):
-    list_display = ("nome", "categoria", "transport_type", "requires_api_key", "is_active")
-    list_filter = ("categoria", "transport_type", "requires_api_key", "is_active")
+    list_display = (
+        "nome",
+        "categoria",
+        "transport_type",
+        "requires_api_key",
+        "oauth_nativo",
+        "is_active",
+    )
+    list_filter = (
+        "categoria",
+        "transport_type",
+        "requires_api_key",
+        "oauth_nativo",
+        "is_active",
+    )
     search_fields = ("nome", "descricao")
 
 

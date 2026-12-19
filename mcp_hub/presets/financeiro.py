@@ -1,5 +1,5 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | 5 presets Financeiro | sha256:159b7dc0
-"""Presets MCP: Financeiro (Community + Microsoft)."""
+# TRACE: 008-alta-coesao-baixo-acoplamento | 5 presets Financeiro | sha256:0e105b91
+"""Presets MCP: Financeiro (Community + Microsoft + Nubank oficial)."""
 
 from .base import _api_key_field
 
@@ -68,5 +68,20 @@ PRESETS = [
             "https://developer.squareup.com/apps",
             "SQUARE_ACCESS_TOKEN",
         ),
+    },
+    {
+        "nome": "Nubank (Oficial)",
+        "descricao": (
+            "Conector oficial do Nubank para agentes via MCP. A autorizacao e as "
+            "permissoes sao definidas no app do Nubank, com retorno automatico ao Batente."
+        ),
+        "categoria": "financeiro",
+        "icon": "💜",
+        "transport_type": "STREAMABLE_HTTP",
+        "endpoint_url": "https://mcp.nubank.com.br/mcp",
+        "requires_api_key": False,
+        "api_key_env_var": "",
+        "config_fields": [],
+        "oauth_nativo": True,
     },
 ]

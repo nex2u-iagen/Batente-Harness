@@ -18,6 +18,39 @@
             </a>
         </div>
 
+        {% if oauth_nativo %}
+        <div class="space-y-5">
+            <div class="p-4 rounded-lg bg-surface-container-high border border-border-muted">
+                <h3 class="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-3">Conexao OAuth oficial</h3>
+                <p class="text-sm text-on-surface leading-relaxed">
+                    Este MCP usa autorizacao OAuth 2.1 nativa direto no provedor. O Batente
+                    <strong>nao pede senha, PIN ou codigo</strong> aqui nem no chat.
+                </p>
+                <ol class="mt-3 space-y-2 text-xs text-on-surface-variant list-decimal list-inside">
+                    <li>Clique em <strong>Conectar com {{ preset.nome }}</strong> para abrir a autorizacao oficial.</li>
+                    <li>No app do provedor, revise as permissoes, autorize o agente Batente e confirme.</li>
+                    <li>Voce sera redirecionado de volta ao Batente para concluir a conexao.</li>
+                </ol>
+                <p class="mt-3 text-[11px] text-on-surface-variant">
+                    A conexao padrao solicita apenas permissoes de leitura. Nenhuma consulta
+                    financeira ou pagamento e feito automaticamente como teste.
+                </p>
+            </div>
+
+            <form method="post" action="{% url 'mcp_hub:mcp_oauth_iniciar' preset.id %}">
+                {% csrf_token %}
+                <div class="flex gap-3 pt-2">
+                    <button class="px-5 py-2.5 bg-primary text-on-primary text-xs font-semibold rounded-lg hover:bg-surface-deep transition-colors inline-flex items-center gap-1.5" type="submit">
+                        <span class="material-symbols-outlined text-base">link</span>
+                        Conectar com {{ preset.nome }}
+                    </button>
+                    <a class="px-5 py-2.5 border border-border-muted text-on-surface hover:bg-surface-variant/10 font-semibold text-xs rounded-lg transition-colors" href="{% url 'mcp_hub:mcp_lista' %}">
+                        Cancelar
+                    </a>
+                </div>
+            </form>
+        </div>
+        {% else %}
         {% if form.errors %}
         <div class="p-3.5 rounded-lg bg-danger-soft border border-danger-bold/30 text-danger-bold text-xs mb-6">
             {% for campo, erros in form.errors.items %}{% for erro in erros %}<div>{{ campo }}: {{ erro }}</div>{% endfor %}{% endfor %}
@@ -66,6 +99,7 @@
                 </a>
             </div>
         </form>
+        {% endif %}
     </div>
 </div>
 

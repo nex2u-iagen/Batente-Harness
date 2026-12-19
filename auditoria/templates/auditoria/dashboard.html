@@ -299,6 +299,48 @@
     </div>
 </div>
 
+<!-- Trilha financeira auditavel -->
+<div class="bg-surface-container-lowest border border-border-muted rounded-xl p-6 shadow-sm mb-6">
+    <h3 class="font-headline-md text-sm font-bold text-on-surface mb-1 pb-2 border-b border-border-muted">Transações financeiras (aprovação humana)</h3>
+    <p class="text-xs text-on-surface-variant mb-3">Toda movimentação de dinheiro exige OK humano prévio validando destinatário e valor; aqui fica a trilha completa (quem propôs, quem aprovou/rejeitou e o resultado).</p>
+    <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+            <thead>
+                <tr class="border-b border-border-muted text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">
+                    <th class="p-2 text-left">Data</th>
+                    <th class="p-2 text-left">Operação</th>
+                    <th class="p-2 text-left">Destinatário</th>
+                    <th class="p-2 text-left">Valor</th>
+                    <th class="p-2 text-left">Status</th>
+                    <th class="p-2 text-left">Aprovador</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-border-muted">
+                {% for t in transacoes_financeiras %}
+                <tr class="hover:bg-surface transition-colors">
+                    <td class="p-2 text-on-surface-variant whitespace-nowrap">{{ t.created_at|date:"d/m H:i" }}</td>
+                    <td class="p-2 text-on-surface max-w-[180px] truncate">{{ t.operacao }}{% if t.ferramenta %} · {{ t.ferramenta }}{% endif %}</td>
+                    <td class="p-2 text-on-surface max-w-[200px] truncate">{{ t.destinatario_nome|default:t.destinatario_chave|default:t.destinatario_documento|default:"não informado" }}</td>
+                    <td class="p-2 text-on-surface whitespace-nowrap">{{ t.valor|default:"—" }} {{ t.moeda }}</td>
+                    <td class="p-2">
+                        <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold
+                            {% if t.status == 'executada' %}bg-green-100 text-green-800
+                            {% elif t.status == 'rejeitada' or t.status == 'falha' %}bg-red-100 text-red-800
+                            {% elif t.status == 'aprovada' %}bg-blue-100 text-blue-800
+                            {% else %}bg-yellow-100 text-yellow-800{% endif %}">
+                            {{ t.get_status_display }}
+                        </span>
+                    </td>
+                    <td class="p-2 text-on-surface-variant">{{ t.aprovador_id|default:"—" }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="p-4 text-center text-on-surface-variant">Nenhuma movimentação financeira no período.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <!-- Gate Decisions -->
 <div class="bg-surface-container-lowest border border-border-muted rounded-xl p-6 shadow-sm">
     <h3 class="font-headline-md text-sm font-bold text-on-surface mb-4 pb-2 border-b border-border-muted">Gate Decisions</h3>

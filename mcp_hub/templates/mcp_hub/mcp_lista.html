@@ -134,6 +134,9 @@
                         {% if item.preset.requires_api_key %}
                         <span class="px-2 py-0.5 rounded bg-warning-soft text-warning border border-warning/20 inline-flex items-center gap-1"><span class="ms" style="font-size:10px" aria-hidden="true">key</span> Chave</span>
                         {% endif %}
+                        {% if item.preset.oauth_nativo %}
+                        <span class="px-2 py-0.5 rounded bg-success-soft text-success border border-success/20 inline-flex items-center gap-1">OAuth nativo</span>
+                        {% endif %}
                     </div>
                 </div>
                 <div class="pt-3 mt-3 border-t border-line">
@@ -145,7 +148,11 @@
                     <form method="post" action="{% url 'mcp_hub:mcp_instalar_preset' item.preset.id %}">
                         {% csrf_token %}
                         <button class="w-full py-2 bg-accent text-white text-xs font-semibold rounded-lg hover:opacity-95 transition inline-flex items-center justify-center gap-1" type="submit">
+                            {% if item.preset.oauth_nativo %}
+                            <span class="ms sm" aria-hidden="true">link</span> Conectar
+                            {% else %}
                             <span class="ms sm" aria-hidden="true">bolt</span> Ativar
+                            {% endif %}
                         </button>
                     </form>
                     {% endif %}

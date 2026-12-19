@@ -17,9 +17,12 @@ def seed_presets_mcp(apps, schema_editor):
 
     from mcp_hub.presets import PRESETS
 
+    campos_historicos = {campo.name for campo in McpPreset._meta.get_fields()}
     for preset_data in PRESETS:
         nome = preset_data["nome"]
-        defaults = {k: v for k, v in preset_data.items() if k != "nome"}
+        # A migration usa o modelo histórico: ignora chaves adicionadas depois
+        # (ex.: oauth_nativo) para continuar aplicável em bancos novos.
+        defaults = {k: v for k, v in preset_data.items() if k != "nome" and k in campos_historicos}
         McpPreset.objects.update_or_create(nome=nome, defaults=defaults)
 
 

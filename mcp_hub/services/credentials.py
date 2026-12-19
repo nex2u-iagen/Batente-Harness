@@ -103,13 +103,18 @@ class McpCredentialService:
         access_token: str,
         refresh_token: str = "",
         token_expiry: float = 0.0,
+        provider: str = "",
     ) -> str:
-        """Salva 4-5 campos OAuth no Vault e retorna ref composta JSON.
+        """Salva os campos OAuth no Vault e retorna ref composta JSON.
 
         O campo api_key_vault_ref do connector armazena:
         {"client_id":"vault:ref", "client_secret":"vault:ref",
          "access_token":"vault:ref", "refresh_token":"vault:ref",
-         "token_expiry":"vault:ref"}
+         "token_expiry":"vault:ref", "oauth_provider":"vault:ref"}
+
+        ``provider`` identifica o fluxo (ex.: ``native`` para OAuth nativo com
+        DCR). Sem ele, tokens expirados de provedores sem refresh seriam
+        enviados ao endpoint de refresh do Google por engano.
         """
         refs: dict[str, str] = {}
         fields = {
@@ -129,6 +134,11 @@ class McpCredentialService:
                 tenant_id, preset_nome, "token_expiry", expiry_str
             )
 
+        if provider:
+            refs["oauth_provider"] = self.salvar_credencial(
+                tenant_id, preset_nome, "oauth_provider", provider
+            )
+
         compound = _build_vault_refs(refs)
         logger.info(
             "OAuth credentials salvas: tenant=%s preset=%s campos=%s",
@@ -137,6 +147,21 @@ class McpCredentialService:
             list(refs.keys()),
         )
         return compound
+
+    def revogar_oauth_credentials(self, compound_ref: str) -> None:
+        """Revoga (best-effort) todas as referencias de um vault ref composto.
+
+        Usado ao reconectar OAuth nativo para nao deixar tokens antigos
+        orfaos no Vault. Falhas sao logadas sem interromper o fluxo.
+        """
+        refs = _parse_vault_refs(compound_ref)
+        for nome, vref in refs.items():
+            if not vref:
+                continue
+            try:
+                self.revogar_credencial(vref)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Falha ao revogar credencial OAuth antiga (%s): %s", nome, exc)
 
     def obter_oauth_credentials(self, compound_ref: str) -> dict[str, str]:
         """Recupera campos OAuth do vault ref composto."""
@@ -288,8 +313,11 @@ class McpCredentialService:
             )
 
     def _detect_provider(self, compound_ref: str) -> str:
-        """Detecta o provider OAuth (google, microsoft ou unknown)."""
+        """Detecta o provider OAuth (native, google ou microsoft)."""
         creds = self.obter_oauth_credentials(compound_ref)
+        provider = str(creds.get("oauth_provider") or "").strip().lower()
+        if provider:
+            return provider
         if "tenant_id" in creds:
             return "microsoft"
         if "client_id" in creds:
@@ -306,7 +334,7 @@ class McpCredentialService:
         """Retorna access_token valido, fazendo refresh se necessario.
 
         Se o token esta expirado (ou expira em <60s), tenta refresh.
-        Detecta automaticamente o provider (Google ou Microsoft).
+        Detecta automaticamente o provider (native, Google ou Microsoft).
         """
         creds = self.obter_oauth_credentials(compound_ref)
         access_token = creds.get("access_token", "")
@@ -319,6 +347,13 @@ class McpCredentialService:
         # Refresh se expirado ou expira em menos de 60 segundos
         if expiry > 0 and (expiry - agora) < 60:
             provider = self._detect_provider(compound_ref)
+            if provider == "native":
+                # OAuth nativo (DCR + PKCE) do Nubank anuncia apenas
+                # ``authorization_code``: nao existe refresh token. Devolver
+                # vazio forca a UI a pedir Reconectar em vez de mandar um token
+                # expirado ao provedor ou tentar o refresh do Google.
+                logger.warning("Token OAuth nativo expirado: reconecte a integracao no MCP Hub")
+                return ""
             logger.info("Token expirando, fazendo refresh (provider=%s)...", provider)
             if provider == "microsoft":
                 refreshed = self._refresh_microsoft_token(compound_ref)

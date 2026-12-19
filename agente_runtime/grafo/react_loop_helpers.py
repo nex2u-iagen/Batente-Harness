@@ -102,12 +102,68 @@ def _requer_aprovacao(nome: str, estado: dict | None = None) -> bool:
     from ferramentas.toolbus import FerramentaNaoEncontrada, obter_ferramenta
 
     try:
-        return obter_ferramenta(nome).requer_aprovacao
+        ferramenta = obter_ferramenta(nome)
     except FerramentaNaoEncontrada:
-        pass
+        ferramenta = None
+    if ferramenta is not None:
+        if ferramenta.requer_aprovacao:
+            return True
+        # Builtins não consultam banco: só o nome pode denunciar pagamento.
+        from auditoria.services.financeiro import detectar_operacao_financeira
+
+        return detectar_operacao_financeira(nome, {}, None) is not None
     if not estado:
         return False
     return _requer_aprovacao_dinamica(nome, estado)
+
+
+def _sessao_do_estado(estado: dict | None):
+    """Sessão referenciada pelo estado do grafo (ou ``None`` sem session_id)."""
+    if not estado or not estado.get("session_id"):
+        return None
+    from agente_runtime.models import AgentSession
+
+    return (
+        AgentSession.objects.select_related("agent_template__department", "employee__department")
+        .filter(pk=estado.get("session_id"))
+        .first()
+    )
+
+
+def _resumo_financeiro(nome: str, estado: dict | None, args: dict | None = None):
+    """Resumo da movimentação de dinheiro da chamada, ou ``None``.
+
+    Best-effort para consultas de UI/autoaprovação: falha de resolução não
+    transforma uma tool comum em financeira; o gate continua fail-closed via
+    ``_requer_aprovacao``.
+    """
+    try:
+        from auditoria.services.financeiro import detectar_operacao_financeira, resolver_connector
+
+        sessao = _sessao_do_estado(estado)
+        connector = resolver_connector(sessao, nome) if sessao is not None else None
+        return detectar_operacao_financeira(nome, args or {}, connector)
+    except Exception as exc:  # noqa: BLE001 — classificação auxiliar
+        logger.warning("Classificação financeira falhou para %s: %s", nome, exc)
+        return None
+
+
+def _eh_operacao_financeira(nome: str, estado: dict | None, args: dict | None = None) -> bool:
+    """Indica se a chamada movimenta dinheiro (fail-closed em falha de consulta).
+
+    Usado para impedir que a aprovação automática (sessões autônomas) pule o
+    OK humano de pagamentos/transferências. Se a classificação não puder ser
+    feita, assume-se financeira.
+    """
+    try:
+        from auditoria.services.financeiro import detectar_operacao_financeira, resolver_connector
+
+        sessao = _sessao_do_estado(estado)
+        connector = resolver_connector(sessao, nome) if sessao is not None else None
+        return detectar_operacao_financeira(nome, args or {}, connector) is not None
+    except Exception as exc:  # noqa: BLE001 — fail-closed
+        logger.warning("Classificação financeira falhou para %s (fail-closed): %s", nome, exc)
+        return True
 
 
 def _requer_aprovacao_dinamica(nome: str, estado: dict) -> bool:
@@ -115,23 +171,29 @@ def _requer_aprovacao_dinamica(nome: str, estado: dict) -> bool:
 
     Fail-closed: se o catálogo não puder ser consultado (sessão/DB/tenant
     indisponível), assume ``True`` — sem catálogo não há como afirmar que a
-    ação é segura.
+    ação é segura. Movimentação de dinheiro sempre exige aprovação humana,
+    mesmo quando o catálogo da tool diz o contrário (ex.: MCP financeiro).
     """
+    from auditoria.services.financeiro import detectar_operacao_financeira, resolver_connector
     from ferramentas.catalogo import catalogo_agente
 
     try:
-        from agente_runtime.models import AgentSession
-
-        sessao = AgentSession.objects.select_related("agent_template__department").get(
-            pk=estado.get("session_id")
+        sessao = _sessao_do_estado(estado)
+        if sessao is None:
+            return True
+        item_catalogo = next(
+            (item for item in catalogo_agente(sessao.agent_template) if item.nome == nome),
+            None,
         )
-        for item in catalogo_agente(sessao.agent_template):
-            if item.nome == nome:
-                return item.requer_aprovacao
+        if item_catalogo is not None and item_catalogo.requer_aprovacao:
+            return True
+        connector = resolver_connector(sessao, nome)
+        if detectar_operacao_financeira(nome, {}, connector) is not None:
+            return True
+        return bool(item_catalogo is not None and item_catalogo.requer_aprovacao)
     except Exception as exc:  # noqa: BLE001 — fail-closed documentado acima
         logger.warning("Gate T131: falha ao consultar catálogo dinâmico: %s", exc)
         return True
-    return False
 
 
 def _verificar_decisao_broker(ids: list[str]) -> str:
@@ -180,8 +242,9 @@ def _autorizada_por_broker(estado: dict, nome: str) -> tuple[bool, str]:
     """
     if not _requer_aprovacao(nome, estado):
         return True, ""
-    # Aprovação automática: sessão autônoma não depende de decisão humana/broker.
-    if estado.get("aprovacao_automatica"):
+    # Aprovação automática: sessão autônoma não depende de decisão humana/broker
+    # — EXCETO movimentação de dinheiro, que sempre exige OK humano explícito.
+    if estado.get("aprovacao_automatica") and not _eh_operacao_financeira(nome, estado):
         aprovacao = estado.get("aprovacao") or {}
         if aprovacao.get("aprovado") and aprovacao.get("executar") is not False:
             return True, ""

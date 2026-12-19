@@ -177,6 +177,7 @@ PRESETS_POPULARES = [
     "Notion",
     "Slack",
     "Asaas",
+    "Nubank (Oficial)",
     "HubSpot",
     "Telegram",
     "WhatsApp (Evolution API)",
@@ -419,6 +420,11 @@ def mcp_instalar_preset(request, preset_id):
         messages.warning(request, f"O MCP '{preset.nome}' ja esta instalado neste departamento.")
         return redirect("mcp_hub:mcp_lista")
 
+    # OAuth nativo nunca cria conector sem credencial: exige o fluxo de
+    # autorizacao (DCR + PKCE) na pagina de ativacao.
+    if preset.oauth_nativo:
+        return redirect("mcp_hub:mcp_ativar_preset", preset_id=preset_id)
+
     config_fields = preset.config_fields or []
     if config_fields:
         return redirect("mcp_hub:mcp_ativar_preset", preset_id=preset_id)
@@ -455,6 +461,20 @@ def mcp_ativar_preset(request, preset_id):
     if McpServerConnector.objects.filter(department=depto, name=preset.nome).exists():
         messages.warning(request, f"O MCP '{preset.nome}' ja esta instalado.")
         return redirect("mcp_hub:mcp_lista")
+
+    if preset.oauth_nativo:
+        # Fluxo OAuth nativo: apenas GET/post nao criam conector; a criacao
+        # ocorre no callback depois da autorizacao no provedor.
+        return render(
+            request,
+            "mcp_hub/mcp_ativar.html",
+            {
+                "preset": preset,
+                "form": None,
+                "config_fields": [],
+                "oauth_nativo": True,
+            },
+        )
 
     config_fields = preset.config_fields or []
 
@@ -788,6 +808,13 @@ def mcp_rotacionar_credencial(request, connector_id):
     """Formulario para trocar a API key de um MCP."""
     depto = departamento_do(request)
     connector = get_object_or_404(McpServerConnector, pk=connector_id, department=depto)
+
+    if connector.preset_origin and connector.preset_origin.oauth_nativo:
+        messages.error(
+            request,
+            "Esta conexao usa OAuth nativo. Use o botao Reconectar para renovar a autorizacao.",
+        )
+        return redirect("mcp_hub:mcp_detalhe", connector_id=connector_id)
 
     if not connector.api_key_vault_ref:
         messages.error(request, "Este MCP nao possui credencial armazenada no Vault.")

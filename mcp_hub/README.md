@@ -1,6 +1,6 @@
 # mcp_hub
 
-> Marketplace MCP com 60 presets (incl. 3 verticais BR), instalacao, ativacao e auditoria. Controle de egress por allowlist de domínios.
+> Marketplace MCP com presets (incl. verticais BR e conectores OAuth nativos), instalacao, ativacao e auditoria. Controle de egress por allowlist de domínios.
 
 **Conecta com:** ferramentas (McpServerConnector), agente_runtime (AgentTemplate)
 
@@ -39,7 +39,7 @@ docker compose up -d app celery celery-beat
 ├─────────────────────────────────────────────────────┤
 │                                                      │
 │  ┌──────────────────────────────────────────────┐   │
-│  │             42 McpPresets                     │   │
+│  │            Presets McpPreset                  │   │
 │  │  ┌─────────┐ ┌─────────┐ ┌─────────┐        │   │
 │  │  │ Google  │ │Microsoft│ │ Slack   │ ...     │   │
 │  │  │Workspace│ │  365    │ │         │         │   │
@@ -77,6 +77,7 @@ Template pre-configurado de servidor MCP.
 | `config_fields` | JSONField | Campos dinamicos para UI |
 | `requires_api_key` | BooleanField | Requer chave de API |
 | `api_key_env_var` | CharField | Variavel de ambiente |
+| `oauth_nativo` | BooleanField | Conexao OAuth 2.1 nativa (DCR + PKCE), sem API key manual |
 
 ### McpServerConnector
 
@@ -98,7 +99,7 @@ Log de ativacao de presets (rastreabilidade).
 |-------|------|-----------|
 | `employee` | FK -> Employee | Funcionario |
 | `preset` | FK -> McpPreset | Preset ativado |
-| `metodo` | Choice | wizard / copilot |
+| `metodo` | Choice | wizard / copilot / oauth |
 | `message_text` | TextField | Mensagem de ativacao |
 
 ---
@@ -143,6 +144,10 @@ Log de ativacao de presets (rastreabilidade).
 7. Disponivel para AgentTemplate
 ```
 
+Para presets com `oauth_nativo`, o passo 3 vira **Conectar**: o fluxo OAuth
+(DCR + PKCE) abre a autorização no provedor e só cria o conector no callback
+autorizado.
+
 ### Credenciais da API key (Vault)
 
 A chave digitada no passo 3 é gravada **só** no Vault e a UI guarda a referência
@@ -153,6 +158,26 @@ texto puro no banco ou no HTML.
 segredo — o serviço levanta `VaultIndisponivel` em vez de falhar com `AttributeError`
 ou silenciosamente gravar em `.env`. Em produção use `VAULT_MODE=hashicorp`
 (`billing_byok/services/vault.py`); `VAULT_MODE=""` é válido só em dev sem Vault.
+
+---
+
+### OAuth nativo (ex.: Nubank Oficial)
+
+Presets marcados com `oauth_nativo=True` não usam API key manual. O Batente
+descobre os metadados do provedor (RFC 9728/8414), registra um cliente público
+via DCR (RFC 7591), aplica PKCE S256 e envia o usuário para a autorização no
+app do provedor. O retorno é validado por `state` e `iss`; o token fica no
+Vault e o conector é criado ativo.
+
+- Nenhum PIN, senha ou código é pedido no chat ou na UI.
+- O escopo padrão do Nubank é `agent:read`; pagamentos/administração não são
+  solicitados automaticamente.
+- O teste de conexão lista ferramentas, sem consultar dados financeiros nem
+  iniciar Pix.
+- Sem refresh token no Nubank: token expirado exige **Reconectar** no detalhe
+  do conector.
+
+Guia completo: [`docs/mcp-nubank-oficial.md`](../docs/mcp-nubank-oficial.md).
 
 ---
 

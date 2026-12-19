@@ -68,6 +68,15 @@ class McpPreset(models.Model):
             "automaticamente para todos os tenants (ativa ao criar tenant)."
         ),
     )
+    oauth_nativo = models.BooleanField(
+        "OAuth nativo (DCR + PKCE)",
+        default=False,
+        help_text=(
+            "Preset conecta via OAuth 2.1 nativo do provedor: descoberta automatica "
+            "(RFC 9728/8414), cadastro dinamico de cliente (DCR) e PKCE S256. "
+            "Nao usa config_fields manuais; a autorizacao ocorre no app do provedor."
+        ),
+    )
 
     class Meta:
         verbose_name = "Preset MCP"
@@ -213,6 +222,7 @@ class McpActivationLog(models.Model):
         ("wizard", "Wizard manual"),
         ("copilot", "Copilot LLM"),
         ("desinstalar", "Desinstalacao"),
+        ("oauth", "Conexao OAuth nativa"),
     )
 
     id = models.BigAutoField(primary_key=True)

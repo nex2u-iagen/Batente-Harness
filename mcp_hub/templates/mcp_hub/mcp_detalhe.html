@@ -14,7 +14,7 @@
                 </div>
                 <div>
                     <h2 class="font-headline-md text-headline-md font-bold text-on-surface m-0">{{ connector.name }}</h2>
-                    <p class="text-xs text-on-surface-variant mt-0.5">{% if connector.transport_type == "STDIO" %}Aplicativo local (STDIO){% else %}Servidor na nuvem (SSE){% endif %}</p>
+                    <p class="text-xs text-on-surface-variant mt-0.5">{% if connector.transport_type == "STDIO" %}Aplicativo local (STDIO){% elif connector.transport_type == "STREAMABLE_HTTP" %}Servidor na nuvem (Streamable HTTP){% else %}Servidor na nuvem (SSE){% endif %}</p>
                 </div>
             </div>
             <span class="px-3 py-1.5 rounded-full text-xs font-bold {% if connector.is_active %}bg-success-vibrant/10 text-success-vibrant{% else %}bg-surface-variant text-on-surface-variant{% endif %}">
@@ -46,7 +46,14 @@
             <button onclick="testarConexao()" id="btn-testar" class="px-4 py-2 rounded-lg text-xs font-semibold bg-primary-container text-on-primary-container hover:bg-primary/10 transition-colors">
                 Testar Conexao
             </button>
-            {% if connector.api_key_vault_ref %}
+            {% if connector.preset_origin.oauth_nativo %}
+            <form method="post" action="{% url 'mcp_hub:mcp_oauth_reconectar' connector.id %}" class="inline">
+                {% csrf_token %}
+                <button type="submit" class="px-4 py-2 rounded-lg text-xs font-semibold border border-border-muted hover:bg-surface-variant/10 transition-colors">
+                    Reconectar
+                </button>
+            </form>
+            {% elif connector.api_key_vault_ref %}
             <a href="{% url 'mcp_hub:mcp_rotacionar' connector.id %}" class="px-4 py-2 rounded-lg text-xs font-semibold border border-border-muted hover:bg-surface-variant/10 transition-colors">
                 Rotacionar Chave
             </a>
@@ -92,8 +99,26 @@
         </dl>
     </div>
 
+    {% if connector.preset_origin.oauth_nativo %}
+    <div class="bg-surface-container-lowest border border-border-muted rounded-xl p-6">
+        <h3 class="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-4 flex items-center gap-2">
+            <span class="material-symbols-outlined text-base text-primary">link</span>
+            Autorizacao OAuth nativa
+        </h3>
+        <p class="text-xs text-on-surface leading-relaxed">
+            A autorizacao e as permissoes foram definidas no app do provedor. O token fica
+            guardado no Vault e nenhuma senha, PIN ou codigo e solicitado no chat.
+        </p>
+        <p class="mt-2 text-[11px] text-on-surface-variant">
+            Se a autorizacao expirar ou for revogada no app, use <strong>Reconectar</strong> para
+            refazer o fluxo com seguranca. O teste de conexao lista apenas as ferramentas
+            disponiveis, sem consultar dados financeiros nem iniciar pagamentos.
+        </p>
+    </div>
+    {% endif %}
+
     <!-- Credenciais -->
-    {% if connector.api_key_vault_ref %}
+    {% if connector.api_key_vault_ref and not connector.preset_origin.oauth_nativo %}
     <div class="bg-surface-container-lowest border border-border-muted rounded-xl p-6">
         <h3 class="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-4 flex items-center gap-2">
             <span class="material-symbols-outlined text-base text-warning-amber">key</span>

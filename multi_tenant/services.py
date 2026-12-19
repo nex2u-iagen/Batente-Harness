@@ -1,8 +1,9 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | ExecutionBroker, PolicyRule, ResourceScope | sha256:96f93148
+# TRACE: 008-alta-coesao-baixo-acoplamento | ExecutionBroker, PolicyRule, ResourceScope | sha256:a05f29d1
 """Serviços de política de acesso e execução segura."""
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from django.db import transaction
@@ -15,6 +16,8 @@ from multi_tenant.models import (
     PolicyRule,
     ResourceScope,
 )
+
+logger = logging.getLogger(__name__)
 
 # T125: estados terminais — reenvio não redecide nem duplica auditoria
 _STATUS_TERMINAL = frozenset({"approved", "denied", "completed", "failed"})
@@ -193,6 +196,41 @@ class ExecutionBroker:
             resource_scope=resource_scope,
         )
 
+        # Movimentação de dinheiro NUNCA é liberada sem aprovação humana,
+        # ainda que exista uma regra de política permissiva para a ação.
+        # A detecção também roda aqui (defesa em profundidade): um chamador
+        # que esqueça o marcador ``financeiro`` não consegue transformar um
+        # pagamento em execução automática.
+        payload = dict(payload) if isinstance(payload, dict) else payload
+        dados_financeiros = payload.get("financeiro") if isinstance(payload, dict) else None
+        if not isinstance(dados_financeiros, dict):
+            from auditoria.services.financeiro import detectar_operacao_financeira
+
+            args_para_deteccao = (
+                payload.get("args")
+                if isinstance(payload, dict) and isinstance(payload.get("args"), dict)
+                else payload or {}
+            )
+            resumo_detectado = detectar_operacao_financeira(action, args_para_deteccao, None)
+            if resumo_detectado is not None:
+                dados_financeiros = resumo_detectado.para_dict()
+                payload = {
+                    **(payload or {}),
+                    "financeiro": dados_financeiros,
+                    "requer_aprovacao_humana": True,
+                }
+        if isinstance(dados_financeiros, dict) and policy["decision"] == "allow":
+            policy = {
+                **policy,
+                "decision": "require_approval",
+                "require_approval": True,
+                "risk_level": "high",
+                "reason": (
+                    "Movimentação de dinheiro exige aprovação humana validando "
+                    "destinatário e valor."
+                ),
+            }
+
         request = ExecutionRequest.objects.create(
             tenant=tenant,
             user=user,
@@ -269,6 +307,22 @@ class ExecutionBroker:
             return AgentSession.objects.filter(pk=candidato).first()
         except (TypeError, ValueError):
             return None
+
+    def _registrar_decisao_financeira(
+        self, request: ExecutionRequest, *, aprovado: bool, aprobador, motivo: str = ""
+    ) -> None:
+        """Atualiza a trilha financeira com a decisão humana (best-effort)."""
+        try:
+            from auditoria.services.financeiro import registrar_decisao
+
+            registrar_decisao(
+                execution_request=request,
+                aprovado=aprovado,
+                aprovador=aprobador,
+                motivo=motivo,
+            )
+        except Exception:  # noqa: BLE001 — auditoria não derruba a decisão
+            logger.exception("Falha ao registrar decisão financeira do pedido %s", request.id)
 
     def approve_request(
         self,
@@ -360,6 +414,20 @@ class ExecutionBroker:
                 }
 
             if approved:
+                # Movimentação de dinheiro só é aprovada com valor (> 0) e
+                # destinatário válidos, independentemente do caminho de UI.
+                from auditoria.services.financeiro import validar_payload_financeiro
+
+                financeiro_ok, motivo_financeiro = validar_payload_financeiro(request.payload)
+                if not financeiro_ok:
+                    return {
+                        "status": "forbidden",
+                        "request_id": str(request.id),
+                        "session_id": session_id,
+                        "approval_required": True,
+                        "reason": motivo_financeiro,
+                        "idempotent": False,
+                    }
                 required_permission = {
                     "low": None,
                     "medium": "pode_executar_rotinas",
@@ -395,6 +463,9 @@ class ExecutionBroker:
                 request.status = "denied"
                 request.approval_required = False
                 request.save(update_fields=["status", "approval_required"])
+                self._registrar_decisao_financeira(
+                    request, aprovado=False, aprobador=approver, motivo=reason
+                )
                 return {
                     "status": "denied",
                     "request_id": str(request.id),
@@ -408,6 +479,9 @@ class ExecutionBroker:
             request.status = "approved"
             request.approval_required = False
             request.save(update_fields=["status", "approval_required"])
+            self._registrar_decisao_financeira(
+                request, aprovado=True, aprobador=approver, motivo=reason
+            )
             ExecutionAuditRecord.objects.create(
                 execution_request=request,
                 outcome="approved",

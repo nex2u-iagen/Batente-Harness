@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | `GateNode` — aprovação humana via `interrupt()` | sha256:50767222
+# TRACE: 008-alta-coesao-baixo-acoplamento | `GateNode` — aprovação humana via `interrupt()` | sha256:57ceabe6
 """GateNode: Interrompe para aprovação humana quando tool mutável é chamada."""
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from agente_runtime.grafo.nodes.base import BaseNode
 from agente_runtime.grafo.react_loop_helpers import (
     EstadoReact,
     _adicionar_step,
+    _eh_operacao_financeira,
     _registrar_io_por_id,
     _requer_aprovacao,
     _salvar_live_status,
@@ -69,7 +70,14 @@ class GateNode(BaseNode):
 
         # ── Aprovação automática (sessões autônomas / tarefas rotineiras) ──
         # Não congela em WAITING_FOR_APPROVAL: aprova diretamente e prossegue.
-        if estado.get("aprovacao_automatica") and exigidas:
+        # Movimentação de dinheiro NUNCA é aprovada automaticamente: exige
+        # decisão humana explícita validando destinatário e valor.
+        financeiras = [
+            c
+            for c in exigidas
+            if _eh_operacao_financeira(c.get("name", ""), estado, c.get("args") or {})
+        ]
+        if estado.get("aprovacao_automatica") and exigidas and not financeiras:
             live = estado.setdefault("live_status", {"phase": "idle", "steps": []})
             _adicionar_step(
                 live,

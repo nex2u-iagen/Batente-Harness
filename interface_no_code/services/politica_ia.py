@@ -120,7 +120,9 @@ def validar_mcp_presets(ids_preset: list[str]) -> list[str]:
     normalizados = [p.strip() for p in ids_preset if p.strip()]
     if not normalizados:
         return []
-    existentes = set(McpPreset.objects.filter(id__in=normalizados).values_list("id", flat=True))
+    existentes = {
+        str(pk) for pk in McpPreset.objects.filter(id__in=normalizados).values_list("id", flat=True)
+    }
     invalidos = [p for p in normalizados if p not in existentes]
     if invalidos:
         raise ValueError(f"Presets MCP não reconhecidos: {', '.join(invalidos)}")

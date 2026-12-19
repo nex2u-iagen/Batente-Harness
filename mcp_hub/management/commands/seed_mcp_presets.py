@@ -81,7 +81,9 @@ class Command(BaseCommand):
             tenant=tenant, name="Demo", defaults={"description": "Departamento Demo"}
         )
 
-        presets = McpPreset.objects.filter(is_active=True)
+        # OAuth nativo exige autorizacao no provedor: nao pode ser pre-instalado
+        # sem credencial (o conector nasceria inutil e sem token no Vault).
+        presets = McpPreset.objects.filter(is_active=True, oauth_nativo=False)
         criados = 0
         for preset in presets:
             exists = McpServerConnector.objects.filter(department=depto, name=preset.nome).exists()

@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Testes do canvas único da Política de IA ('PoliticaIADetalheView'). | sha256:0e717073
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes do canvas único da Política de IA ('PoliticaIADetalheView'). | sha256:21c08e68
 # TRACE: politica-ia | Testes do canvas único de Política de IA (view) | sha256:pendente
 """Testes do canvas único da Política de IA (`PoliticaIADetalheView`).
 
@@ -15,6 +15,7 @@ from django.test import Client
 from django.urls import reverse
 
 from interface_no_code.models import PoliticaIA
+from mcp_hub.models import McpPreset
 from multi_tenant.models import Department, Employee, Tenant
 
 
@@ -98,6 +99,41 @@ class TestSalvamento:
         resp = cliente.get(reverse("interface_no_code:politica_ia_etapa", args=["autonomia"]))
         assert resp.status_code == 302
         assert resp.url == reverse("interface_no_code:politica_ia_detalhe")
+
+
+class TestPresetFinanceiroNoCanvas:
+    def test_nubank_aparece_e_pode_ser_selecionado(self, cliente, tenant):
+        preset = McpPreset.objects.create(
+            nome="Nubank (Oficial)",
+            descricao="Conector oficial do Nubank via MCP.",
+            categoria="financeiro",
+            transport_type="STREAMABLE_HTTP",
+            endpoint_url="https://mcp.nubank.com.br/mcp",
+            requires_api_key=False,
+            oauth_nativo=True,
+            is_active=True,
+        )
+        url = reverse("interface_no_code:politica_ia_detalhe")
+        html = cliente.get(url).content.decode()
+        assert "Nubank (Oficial)" in html
+        assert "OAuth nativo" in html
+        assert "Pagamentos exigem aprovação humana" in html
+
+        resp = cliente.post(
+            url,
+            {
+                "acao": "salvar",
+                "ancora": "secao-mcp",
+                "mcp_habilitado": "on",
+                "mcp_categorias_permitidas": ["financeiro"],
+                "mcp_presets_permitidos": [str(preset.id)],
+            },
+        )
+        assert resp.status_code == 302
+        rascunho = PoliticaIA.objects.get(tenant=tenant)
+        assert rascunho.mcp_habilitado is True
+        assert str(preset.id) in rascunho.mcp_presets_permitidos_lista
+        assert "financeiro" in rascunho.mcp_categorias_lista
 
 
 class TestPublicacao:

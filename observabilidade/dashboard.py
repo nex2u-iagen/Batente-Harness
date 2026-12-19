@@ -75,9 +75,33 @@ def dashboard_observabilidade(request: HttpRequest):
     phoenix_port = getattr(settings, "PHOENIX_PORT", 6006)
     phoenix_url = f"http://{phoenix_host}:{phoenix_port}"
 
+    eventos_financeiros = []
+    transacoes_financeiras = []
+    employee = _employee_do_requerente(request)
+    tenant_id = employee.department.tenant_id if employee is not None else None
+    if tenant_id is not None:
+        from agente_runtime.models import AgentTraceEvent
+        from auditoria.models import TransacaoFinanceira
+
+        eventos_financeiros = list(
+            AgentTraceEvent.objects.filter(
+                no="financeiro",
+                session__employee__department__tenant_id=tenant_id,
+            )
+            .select_related("session")
+            .order_by("-created_at")[:20]
+        )
+        transacoes_financeiras = list(
+            TransacaoFinanceira.objects.filter(tenant_id=tenant_id)
+            .select_related("department", "aprovador")
+            .order_by("-created_at")[:20]
+        )
+
     context = {
         "phoenix_url": phoenix_url,
         "phoenix_habilitado": getattr(settings, "PHOENIX_HABILITADO", False),
+        "eventos_financeiros": eventos_financeiros,
+        "transacoes_financeiras": transacoes_financeiras,
     }
     return render(request, "observabilidade/dashboard.html", context)
 

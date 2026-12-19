@@ -57,6 +57,28 @@
                 </div>
                 {% endif %}
 
+                {% if pedido.source == 'execution_request' and pedido.payload.financeiro %}
+                <div class="mb-4 rounded-xl border border-warning/40 bg-warning-soft/40 p-4">
+                    <div class="flex items-center gap-2 text-sm font-bold text-warning mb-3">
+                        <span class="ms sm" aria-hidden="true">account_balance</span>
+                        Movimentação financeira — exige OK humano validando destinatário e valor
+                    </div>
+                    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div><dt class="text-muted">Operação</dt><dd class="font-semibold text-ink">{{ pedido.payload.financeiro.operacao|default:"movimentacao_financeira" }}</dd></div>
+                        <div><dt class="text-muted">Valor</dt><dd class="font-semibold text-ink">{{ pedido.payload.financeiro.valor|default:"não informado" }} {{ pedido.payload.financeiro.moeda|default:"BRL" }}</dd></div>
+                        <div><dt class="text-muted">Destinatário</dt><dd class="font-semibold text-ink">{{ pedido.payload.financeiro.destinatario_nome|default:"não informado" }}</dd></div>
+                        <div><dt class="text-muted">Documento</dt><dd class="font-semibold text-ink">{{ pedido.payload.financeiro.destinatario_documento|default:"—" }}</dd></div>
+                        <div class="sm:col-span-2"><dt class="text-muted">Chave / conta do destinatário</dt><dd class="font-semibold text-ink break-all">{{ pedido.payload.financeiro.destinatario_chave|default:"—" }}</dd></div>
+                        {% if pedido.payload.financeiro.descricao %}
+                        <div class="sm:col-span-2"><dt class="text-muted">Descrição</dt><dd class="text-ink">{{ pedido.payload.financeiro.descricao }}</dd></div>
+                        {% endif %}
+                    </dl>
+                    {% if pedido.payload.financeiro.campos_ausentes %}
+                    <p class="text-xs font-semibold text-danger mt-2">Campos ausentes: {{ pedido.payload.financeiro.campos_ausentes|join:", " }}. A aprovação será recusada até que valor e destinatário estejam válidos.</p>
+                    {% endif %}
+                </div>
+                {% endif %}
+
                 <details class="group mb-4">
                     <summary class="cursor-pointer list-none inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
                         <span class="ms sm" aria-hidden="true">data_object</span> Ver payload proposto
@@ -72,6 +94,12 @@
                             {% csrf_token %}
                             <label for="payload-{{ pedido.id }}" class="block text-xs font-semibold text-ink">Editar payload e aprovar</label>
                             <textarea id="payload-{{ pedido.id }}" name="novo_payload" rows="3" class="w-full px-3 py-2 rounded-lg border border-line bg-surface text-xs text-ink focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent font-mono" placeholder='{"chave": "valor"}'>{{ pedido.payload|default:"{}" }}</textarea>
+                            {% if pedido.source == 'execution_request' and pedido.payload.financeiro %}
+                            <label class="flex items-start gap-2 text-xs font-semibold text-ink">
+                                <input type="checkbox" name="confirmar_financeiro" value="1" required class="mt-0.5 shrink-0">
+                                Confirmo que revisei o destinatário e o valor desta movimentação.
+                            </label>
+                            {% endif %}
                             <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-surface-muted text-ink border border-line font-semibold text-xs hover:bg-surface transition-colors">
                                 <span class="ms sm" aria-hidden="true">edit_note</span> Editar payload
                             </button>
@@ -80,6 +108,12 @@
                     <div class="space-y-3">
                         <form method="post" action="{% url 'interface_no_code:decidir_aprovacao' pedido.id 'aprovar' %}">
                             {% csrf_token %}
+                            {% if pedido.source == 'execution_request' and pedido.payload.financeiro %}
+                            <label class="flex items-start gap-2 text-xs font-semibold text-ink mb-2">
+                                <input type="checkbox" name="confirmar_financeiro" value="1" required class="mt-0.5 shrink-0">
+                                Confirmo que revisei o destinatário e o valor desta movimentação.
+                            </label>
+                            {% endif %}
                             <button type="submit" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-lg bg-success text-white font-semibold text-sm hover:opacity-95 transition-opacity">
                                 <span class="ms sm fill" aria-hidden="true">check_circle</span> Aprovar e executar
                             </button>
