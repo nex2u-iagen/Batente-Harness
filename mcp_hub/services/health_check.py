@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Health check automático e circuit breaker para servidores MCP. | sha256:a3cd65f3
+# TRACE: 008-alta-coesao-baixo-acoplamento | Health check automático e circuit breaker para servidores MCP. | sha256:3ca98603
 # TRACE: 008-alta-coesao-baixo-acoplamento | Health check automático e circuit breaker para MCP. | sha256:placeholder
 """Health check automático e circuit breaker para servidores MCP.
 
@@ -11,7 +11,6 @@ Fornece:
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -138,18 +137,12 @@ class HealthCheckService:
 
         inicio = time.monotonic()
         try:
-            # Tenta listar ferramentas (operação mais leve que valida conexão)
-            if hasattr(conector, "listar_ferramentas"):
-                # ConectorMcp
-                conector.listar_ferramentas(tenant_id)
-            elif hasattr(conector, "listar_ferramentas_async"):
-                asyncio.run(conector.listar_ferramentas_async(tenant_id))
-            else:
-                # McpServerConnector — precisa do ConectorMcp
-                from mcp_hub.services.connector import ConectorMcp
+            # Lista ferramentas pelo bridge canônico: aplica gate de plano,
+            # Política de IA, allowlist STDIO e validar_egress antes de conectar.
+            from ferramentas import bridge_mcp
 
-                conn = ConectorMcp(conector)
-                conn.listar_ferramentas(tenant_id)
+            conector_real = getattr(conector, "connector", conector)
+            bridge_mcp.listar_ferramentas(conector_real, tenant_id=str(tenant_id))
 
             duracao_ms = int((time.monotonic() - inicio) * 1000)
             resultado = HealthCheckResult(saudavel=True, duracao_ms=duracao_ms)

@@ -333,6 +333,13 @@
                                 <p class="text-xs text-on-surface-variant mt-1">Permite que agentes se conectem a servidores MCP externos (ex.: Google Drive, Slack, GitHub, bancos de dados).</p>
                             </div>
                         </label>
+                        <label class="flex items-start gap-3 cursor-pointer">
+                            <input type="checkbox" name="mcp_conectores_customizados_permitidos" value="1" class="mt-1 text-primary focus:ring-2 focus:ring-primary" {% if rascunho.mcp_conectores_customizados_permitidos %}checked{% endif %}>
+                            <div>
+                                <div class="font-semibold text-on-surface">Permitir conectores MCP customizados</div>
+                                <p class="text-xs text-on-surface-variant mt-1">Servidores SSE/Streamable HTTP configurados manualmente (sem preset de origem). Exige a categoria <code>outros</code> marcada abaixo. Desligado por padrão.</p>
+                            </div>
+                        </label>
                     </div>
                     <label for="id_mcp_categorias_permitidas" class="block text-xs text-on-surface-variant uppercase font-semibold mb-2 mt-6">Categorias de MCP permitidas</label>
                     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 mb-4">
@@ -343,7 +350,7 @@
                         </label>
                         {% endfor %}
                     </div>
-                    <p class="text-xs text-on-surface-variant mt-1">Vazio = nenhuma categoria de MCP é liberada.</p>
+                    <p class="text-xs text-on-surface-variant mt-1">Vazio = nenhuma categoria de MCP é liberada (fail-closed). A categoria <code>outros</code> cobre conectores customizados.</p>
                 </div>
 
                 <div>

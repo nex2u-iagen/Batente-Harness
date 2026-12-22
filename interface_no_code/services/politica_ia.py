@@ -299,8 +299,14 @@ def gerar_minuta(tenant_nome: str, politica: PoliticaIA) -> str:
     linhas.append("")
     linhas.append("- Conexões MCP habilitadas: " + sim_nao(politica.mcp_habilitado))
     linhas.append(
+        "- Conectores MCP customizados (sem preset) permitidos: "
+        + sim_nao(politica.mcp_conectores_customizados_permitidos)
+    )
+    linhas.append(
         "- Categorias permitidas: "
-        + lista_ou(politica.mcp_categorias_lista, "Nenhuma categoria de MCP autorizada.")
+        + lista_ou(
+            politica.mcp_categorias_lista, "Nenhuma categoria de MCP autorizada (fail-closed)."
+        )
     )
     linhas.append(
         "- Presets MCP permitidos: "

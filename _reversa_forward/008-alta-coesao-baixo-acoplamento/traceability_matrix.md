@@ -454,7 +454,7 @@
 | `mcp_hub/management/__init__.py` | Pacote mcp_hub/management — importações e exports | — | — | Não | — |
 | `mcp_hub/management/commands/__init__.py` | Pacote mcp_hub/management/commands — importações e exports | — | — | Não | — |
 | `mcp_hub/services/__init__.py` | Pacote mcp_hub/services — importações e exports | — | — | Não | — |
-| `mcp_hub/services/bridge.py` | Bridge MCP via langchain-mcp-adapters. | — | — | Não | — |
+| `mcp_hub/services/bridge.py` | Compatibilidade: reexporta o bridge MCP canônico. | — | — | Não | — |
 | `mcp_hub/services/connector.py` | Conector MCP: integra o barramento de ferramentas a servidores MCP. | — | — | Não | — |
 | `mcp_hub/services/credentials.py` | Servico de credenciais MCP via Vault. | — | — | Não | — |
 | `mcp_hub/signals.py` | Signals do MCP Hub — auto-instalacao de presets system_base. | — | — | Não | — |

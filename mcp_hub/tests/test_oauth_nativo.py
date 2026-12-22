@@ -30,6 +30,7 @@ from mcp_hub.services.oauth_nativo import (
     montar_url_autorizacao,
     registrar_cliente,
     trocar_codigo_por_token,
+    validar_escopos_concedidos,
 )
 from multi_tenant.models import Department, Employee, Tenant
 
@@ -281,6 +282,11 @@ class TestDescobertaEDcr:
         esperado = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
         assert challenge == esperado
         assert verifier != challenge
+
+    def test_validar_escopos_concedidos_rejeita_escopo_alem_do_solicitado(self):
+        assert validar_escopos_concedidos(["agent:read"], "agent:read") is True
+        assert validar_escopos_concedidos(["agent:read"], "") is True
+        assert validar_escopos_concedidos(["agent:read"], "agent:read agent:write:payment") is False
 
     def test_url_autorizacao_tem_state_pkce_resource_e_escopo(self):
         url = montar_url_autorizacao(
@@ -592,6 +598,34 @@ class TestFluxoOAuthNativoViews:
             )
         assert resp.status_code == 302
         assert not mock_trocar.called
+        assert not McpServerConnector.objects.filter(
+            department=department, name=nubank_preset.nome
+        ).exists()
+
+    def test_callback_escopo_alem_do_solicitado_nao_salva_credencial(
+        self, client_logado, department, nubank_preset
+    ):
+        resp_inicio, _ = _iniciar_fluxo(client_logado, nubank_preset)
+        state = _state_da_url(resp_inicio)
+        cred_service = MagicMock()
+        with (
+            patch("mcp_hub.views_oauth.credential_service", cred_service),
+            patch(
+                "mcp_hub.services.oauth_nativo.trocar_codigo_por_token",
+                return_value=TokenOAuth(
+                    access_token="token-nubank",
+                    expires_in=3600,
+                    refresh_token="",
+                    scope="agent:read agent:admin",
+                ),
+            ),
+        ):
+            resp = client_logado.get(
+                reverse("mcp_hub:mcp_oauth_callback")
+                + f"?state={state}&code=code-ok&iss=https://mcp.nubank.com.br"
+            )
+        assert resp.status_code == 302
+        assert not cred_service.salvar_oauth_credentials.called
         assert not McpServerConnector.objects.filter(
             department=department, name=nubank_preset.nome
         ).exists()

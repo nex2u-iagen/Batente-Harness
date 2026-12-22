@@ -144,6 +144,9 @@ def _aplicar_secao(rascunho: PoliticaIA, secao: str, dados) -> None:
 
     elif secao == "mcp":
         rascunho.mcp_habilitado = "mcp_habilitado" in dados
+        rascunho.mcp_conectores_customizados_permitidos = (
+            "mcp_conectores_customizados_permitidos" in dados
+        )
         categorias_mcp = dados.getlist("mcp_categorias_permitidas")
         rascunho.mcp_categorias_permitidas = ",".join(validar_categorias_mcp(categorias_mcp))
         presets_permitidos = dados.getlist("mcp_presets_permitidos")

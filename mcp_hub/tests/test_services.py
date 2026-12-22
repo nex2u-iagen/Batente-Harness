@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Testes dos servicos MCP Hub (credentials + OAuth refresh). | sha256:934c9c20
+# TRACE: 008-alta-coesao-baixo-acoplamento | Testes dos servicos MCP Hub (credentials + OAuth refresh). | sha256:09344465
 """Testes dos servicos MCP Hub (credentials + OAuth refresh)."""
 
 from unittest.mock import MagicMock, patch
@@ -8,6 +8,7 @@ from mcp_hub.services.credentials import (
     _build_vault_refs,
     _parse_vault_refs,
 )
+from permissoes.filtro_saida import SaidaBloqueada
 
 
 class TestMcpCredentialService:
@@ -269,7 +270,7 @@ class TestOAuthCredentials:
 class TestTokenRefresh:
     """Testes do mecanismo de refresh de token OAuth."""
 
-    @patch("mcp_hub.services.credentials.httpx.post")
+    @patch("mcp_hub.services.credentials.requisicao_egress")
     @patch("mcp_hub.services.credentials.obter_adaptador_vault")
     def test_refresh_google_token(self, mock_vault, mock_post):
         mock_v = MagicMock()
@@ -307,3 +308,82 @@ class TestTokenRefresh:
         call_data = mock_post.call_args[1]["data"]
         assert call_data["grant_type"] == "refresh_token"
         assert call_data["refresh_token"] == "old-refresh-token"
+
+    @staticmethod
+    def _compound_nativo() -> str:
+        return _build_vault_refs(
+            {
+                "client_id": "vault:cid",
+                "refresh_token": "vault:rt",
+                "token_endpoint": "vault:te",
+                "resource": "vault:res",
+                "access_token": "vault:at",
+                "token_expiry": "vault:exp",
+            }
+        )
+
+    @staticmethod
+    def _valores_nativos() -> dict[str, str]:
+        return {
+            "vault:cid": "client-123",
+            "vault:rt": "refresh-antigo",
+            "vault:te": "https://mcp.exemplo.com/token",
+            "vault:res": "https://mcp.exemplo.com/mcp",
+            "vault:at": "access-antigo",
+            "vault:exp": "2020-01-01T00:00:00+00:00",
+        }
+
+    @patch("mcp_hub.services.credentials.requisicao_egress")
+    @patch("mcp_hub.services.credentials.obter_adaptador_vault")
+    def test_refresh_native_envia_resource_e_rotaciona_refresh(self, mock_vault, mock_post):
+        valores = self._valores_nativos()
+        mock_v = MagicMock()
+        mock_v.get_secret.side_effect = lambda ref: valores[ref]
+        mock_vault.return_value = mock_v
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            "access_token": "access-novo",
+            "refresh_token": "refresh-novo",
+            "expires_in": 1800,
+        }
+        mock_post.return_value = mock_resp
+
+        token = McpCredentialService()._refresh_native_token(self._compound_nativo())
+
+        assert token == "access-novo"
+        args, kwargs = mock_post.call_args
+        assert args == ("POST", "https://mcp.exemplo.com/token")
+        assert kwargs["data"]["grant_type"] == "refresh_token"
+        assert kwargs["data"]["resource"] == "https://mcp.exemplo.com/mcp"
+        rotacionados = [call.args for call in mock_v.rotate_secret.call_args_list]
+        assert ("vault:at", "access-novo") in rotacionados
+        assert ("vault:rt", "refresh-novo") in rotacionados
+
+    @patch("mcp_hub.services.credentials.requisicao_egress")
+    @patch("mcp_hub.services.credentials.obter_adaptador_vault")
+    def test_refresh_native_sem_campos_falha_fechado(self, mock_vault, mock_post):
+        valores = {"vault:cid": "client-123", "vault:rt": "refresh-antigo"}
+        mock_v = MagicMock()
+        mock_v.get_secret.side_effect = lambda ref: valores[ref]
+        mock_vault.return_value = mock_v
+        compound = _build_vault_refs({"client_id": "vault:cid", "refresh_token": "vault:rt"})
+
+        assert McpCredentialService()._refresh_native_token(compound) is None
+        assert not mock_post.called
+
+    @patch(
+        "mcp_hub.services.credentials.requisicao_egress",
+        side_effect=SaidaBloqueada("egress bloqueado"),
+    )
+    @patch("mcp_hub.services.credentials.obter_adaptador_vault")
+    def test_refresh_native_respeita_egress(self, mock_vault, mock_post):
+        valores = self._valores_nativos()
+        mock_v = MagicMock()
+        mock_v.get_secret.side_effect = lambda ref: valores[ref]
+        mock_vault.return_value = mock_v
+
+        token = McpCredentialService()._refresh_native_token(self._compound_nativo())
+
+        assert token is None
+        assert mock_post.called
+        assert not mock_v.rotate_secret.called

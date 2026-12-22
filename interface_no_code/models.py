@@ -323,6 +323,15 @@ class PoliticaIA(models.Model):
         default=False,
         help_text="Permitir que agentes se conectem a servidores MCP externos.",
     )
+    mcp_conectores_customizados_permitidos = models.BooleanField(
+        "Conectores MCP customizados permitidos",
+        default=False,
+        help_text=(
+            "Permitir conectores MCP sem preset de origem (SSE/Streamable HTTP configurados "
+            "manualmente). Exige também a categoria 'outros' nas categorias permitidas. "
+            "Desligado por padrão (fail-closed)."
+        ),
+    )
     mcp_categorias_permitidas = models.TextField(
         "Categorias de MCP permitidas",
         blank=True,
@@ -522,6 +531,7 @@ class PoliticaIA(models.Model):
             "skill_dependencias_aprovadas": self.skill_dependencias_lista,
             "skill_apenas_sistema_sensivel": self.skill_apenas_sistema_sensivel,
             "mcp_habilitado": self.mcp_habilitado,
+            "mcp_conectores_customizados_permitidos": (self.mcp_conectores_customizados_permitidos),
             "mcp_categorias_permitidas": self.mcp_categorias_lista,
             "mcp_presets_permitidos": self.mcp_presets_permitidos_lista,
             "mcp_presets_proibidos": self.mcp_presets_proibidos_lista,

@@ -65,6 +65,15 @@
 
         <!-- Resultado do teste -->
         <div id="teste-resultado" class="hidden mt-4 p-3 rounded-lg text-xs font-semibold"></div>
+        {% if bloqueio_politica %}
+        <div class="mt-4 p-3 rounded-lg text-xs font-semibold bg-danger-soft text-danger-bold border border-danger-bold/20">
+            <span class="flex items-center gap-1">
+                <span class="material-symbols-outlined text-sm">policy</span>
+                Listagem bloqueada pela Política de IA
+            </span>
+            <div class="mt-1 text-[11px] opacity-80">{{ bloqueio_politica }}</div>
+        </div>
+        {% endif %}
     </div>
 
     <!-- Configuracao -->

@@ -239,13 +239,15 @@ def verificar_rede_externa(estado: dict) -> tuple[bool, str]:
 def verificar_mcp(estado: dict, preset_id: str, categoria: str | None = None) -> tuple[bool, str]:
     """Verifica se uma conexão MCP é permitida pela política do tenant.
 
-    Regras (fail-closed):
-    - Se mcp_habilitado for False → bloqueado.
+    Regras (fail-closed — listas vazias bloqueiam tudo):
+    - Se ``mcp_habilitado`` for False → bloqueado.
     - Se o preset estiver na lista de proibidos → bloqueado (prevalece).
-    - Se houver lista de presets permitidos e o preset não estiver nela → bloqueado.
-    - Com lista de permitidos, conector sem preset de origem não é identificável
-      → bloqueado (não dá para provar que está autorizado).
-    - Se categoria for informada e não estiver nas categorias permitidas → bloqueado.
+    - Se ``mcp_categorias_permitidas`` estiver vazia → bloqueado.
+    - Sem preset de origem (conector customizado) → exige explicitamente
+      ``mcp_conectores_customizados_permitidos``; a categoria é sempre ``outros``.
+    - Com preset de origem, ``mcp_presets_permitidos`` vazia → bloqueado; preset
+      fora da lista → bloqueado.
+    - Categoria ausente ou fora das categorias permitidas → bloqueado.
     """
     politica = estado.get("politica_ia") or {}
 
@@ -253,19 +255,38 @@ def verificar_mcp(estado: dict, preset_id: str, categoria: str | None = None) ->
         return False, "Conexões MCP não estão habilitadas pela política do tenant."
 
     proibidos = politica.get("mcp_presets_proibidos", [])
-    if proibidos and preset_id in proibidos:
+    if preset_id and proibidos and preset_id in proibidos:
         return False, f"MCP '{preset_id}' está na lista de presets proibidos pela política."
 
-    permitidos = politica.get("mcp_presets_permitidos", [])
-    if permitidos and not preset_id:
-        return False, "Conector MCP sem preset de origem é inidentificável pela política."
-    if permitidos and preset_id not in permitidos:
-        return False, f"MCP '{preset_id}' não está na lista de presets autorizados pela política."
+    categorias = politica.get("mcp_categorias_permitidas", [])
+    if not categorias:
+        return False, "Nenhuma categoria MCP autorizada pela política (fail-closed)."
 
-    if categoria:
-        categorias = politica.get("mcp_categorias_permitidas", [])
-        if categorias and categoria not in categorias:
-            return False, f"Categoria MCP '{categoria}' não está autorizada pela política."
+    if preset_id:
+        permitidos = politica.get("mcp_presets_permitidos", [])
+        if not permitidos:
+            return False, "Nenhum preset MCP autorizado pela política (fail-closed)."
+        if preset_id not in permitidos:
+            return (
+                False,
+                f"MCP '{preset_id}' não está na lista de presets autorizados pela política.",
+            )
+        if not categoria:
+            return False, "Conector MCP sem categoria declarada (fail-closed)."
+        categoria_efetiva = categoria
+    else:
+        if not politica.get("mcp_conectores_customizados_permitidos"):
+            return (
+                False,
+                "Conector MCP sem preset de origem não está autorizado pela política "
+                "(habilite conectores customizados na Política de IA).",
+            )
+        # Conector sem preset não tem categoria de catálogo: a categoria canônica
+        # é sempre ``outros`` (nunca herda uma categoria mais privilegiada).
+        categoria_efetiva = "outros"
+
+    if categoria_efetiva not in categorias:
+        return False, f"Categoria MCP '{categoria_efetiva}' não está autorizada pela política."
 
     return True, ""
 

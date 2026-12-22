@@ -34,6 +34,10 @@ class McpNaoPermitido(Exception):
     """O plano do tenant não permite MCP externo."""
 
 
+class McpBloqueadoPolitica(Exception):
+    """A Política de IA não autoriza este conector MCP."""
+
+
 class FerramentaMcpNaoEncontrada(Exception):
     """A ferramenta não existe no servidor MCP."""
 
@@ -147,9 +151,28 @@ async def _executar_async(connector, nome_ferramenta: str, argumentos: dict) -> 
     raise FerramentaMcpNaoEncontrada(f"Ferramenta {nome_ferramenta} não existe no servidor MCP.")
 
 
-def listar_ferramentas(connector, *, tenant_id: str) -> list[dict]:
-    """Lista as ferramentas expostas pelo servidor (para UI/teste de conexão)."""
+def listar_ferramentas(
+    connector,
+    *,
+    tenant_id: str,
+    politica_ia: dict | None = None,
+    aplicar_politica: bool = True,
+) -> list[dict]:
+    """Lista as ferramentas expostas pelo servidor (para UI/teste de conexão).
+
+    Por padrão a Política de IA é exigida (fail-closed). ``aplicar_politica=False``
+    é reservado ao preview pré-publicação de um conector ainda não salvo, que
+    continua sujeito ao gate de plano, à allowlist STDIO e ao ``validar_egress``.
+    """
     checar_gate_plano(tenant_id)
+    if aplicar_politica:
+        politica = politica_ia if politica_ia is not None else _politica_do_tenant(tenant_id)
+        autorizado, motivo = _autorizacao_mcp(politica, connector)
+        if not autorizado:
+            logger.warning(
+                "Listagem MCP bloqueada pela Política de IA | %s | %s", connector.name, motivo
+            )
+            raise McpBloqueadoPolitica(f"MCP bloqueado pela Política de IA: {motivo}")
     try:
         ferramentas = asyncio.run(_listar_async(connector))
     except McpNaoPermitido:
@@ -190,11 +213,11 @@ def _politica_do_tenant(tenant_id: str) -> dict:
 
 
 def _preset_e_categoria(conector) -> tuple[str, str | None]:
-    """Preset de origem e categoria do conector (``("", None)`` se custom)."""
+    """Preset de origem e categoria do conector (custom = ``("", "outros")``)."""
     preset = getattr(conector, "preset_origin", None)
     if preset is None:
-        return "", None
-    return str(preset.pk), preset.categoria or None
+        return "", "outros"
+    return str(preset.pk), preset.categoria or "outros"
 
 
 def _autorizacao_mcp(politica: dict, conector) -> tuple[bool, str]:
@@ -241,12 +264,29 @@ def executar(
     return {"resultado": _normalizar_resultado(resultado)}
 
 
-def testar_conexao(connector, *, tenant_id: str) -> dict:
+def testar_conexao(
+    connector,
+    *,
+    tenant_id: str,
+    politica_ia: dict | None = None,
+    aplicar_politica: bool = True,
+) -> dict:
     """Testa a conexão com um servidor MCP e retorna status + tools.
 
     Usado pelo endpoint AJAX de teste de conexão (T085/T086).
     """
-    checar_gate_plano(tenant_id)
+    try:
+        checar_gate_plano(tenant_id)
+    except McpNaoPermitido as exc:
+        return {"status": "bloqueado_plano", "erro": str(exc)}
+    if aplicar_politica:
+        politica = politica_ia if politica_ia is not None else _politica_do_tenant(tenant_id)
+        autorizado, motivo = _autorizacao_mcp(politica, connector)
+        if not autorizado:
+            return {
+                "status": "bloqueado_politica",
+                "erro": f"MCP bloqueado pela Política de IA: {motivo}",
+            }
     inicio = time.monotonic()
     try:
         ferramentas = asyncio.run(_listar_async(connector))

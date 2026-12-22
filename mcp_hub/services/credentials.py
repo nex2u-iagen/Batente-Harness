@@ -1,4 +1,4 @@
-# TRACE: 008-alta-coesao-baixo-acoplamento | Servico de credenciais MCP via Vault. | sha256:15a47a8f
+# TRACE: 008-alta-coesao-baixo-acoplamento | Servico de credenciais MCP via Vault. | sha256:19f459c6
 """Servico de credenciais MCP via Vault.
 
 Encapsula o Vault existente (billing_byok.services.vault) para gerenciar
@@ -24,6 +24,7 @@ from billing_byok.services.vault import (
     VaultRefInvalida,
     obter_adaptador_vault,
 )
+from permissoes.filtro_saida import SaidaBloqueada, requisicao_egress
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,8 @@ class McpCredentialService:
         refresh_token: str = "",
         token_expiry: float = 0.0,
         provider: str = "",
+        token_endpoint: str = "",
+        resource: str = "",
     ) -> str:
         """Salva os campos OAuth no Vault e retorna ref composta JSON.
 
@@ -138,6 +141,12 @@ class McpCredentialService:
             refs["oauth_provider"] = self.salvar_credencial(
                 tenant_id, preset_nome, "oauth_provider", provider
             )
+        if token_endpoint:
+            refs["token_endpoint"] = self.salvar_credencial(
+                tenant_id, preset_nome, "token_endpoint", token_endpoint
+            )
+        if resource:
+            refs["resource"] = self.salvar_credencial(tenant_id, preset_nome, "resource", resource)
 
         compound = _build_vault_refs(refs)
         logger.info(
@@ -168,18 +177,22 @@ class McpCredentialService:
         refs = _parse_vault_refs(compound_ref)
         if not refs:
             return {}
+        vault = None
         result: dict[str, str] = {}
         for name, vref in refs.items():
             try:
-                result[name] = self.obter_credencial(vref)
+                if vault is None:
+                    vault = obter_adaptador_vault()
+                result[name] = vault.get_secret(vref)
             except (VaultRefInvalida, Exception) as exc:
                 logger.warning("Falha ao obter campo OAuth %s: %s", name, exc)
                 result[name] = ""
         return result
 
-    def _token_expiry_epoch(self, compound_ref: str) -> float:
+    def _token_expiry_epoch(self, compound_ref: str, creds: dict[str, str] | None = None) -> float:
         """Retorna token_expiry como epoch float, ou 0 se ausente."""
-        creds = self.obter_oauth_credentials(compound_ref)
+        if creds is None:
+            creds = self.obter_oauth_credentials(compound_ref)
         expiry_str = creds.get("token_expiry", "")
         if not expiry_str:
             return 0.0
@@ -189,12 +202,15 @@ class McpCredentialService:
         except (ValueError, TypeError):
             return 0.0
 
-    def _refresh_google_token(self, compound_ref: str) -> str | None:
+    def _refresh_google_token(
+        self, compound_ref: str, creds: dict[str, str] | None = None
+    ) -> str | None:
         """Usa refresh_token para obter novo access_token do Google.
 
         Retorna novo access_token ou None se falhar.
         """
-        creds = self.obter_oauth_credentials(compound_ref)
+        if creds is None:
+            creds = self.obter_oauth_credentials(compound_ref)
         client_id = creds.get("client_id", "")
         client_secret = creds.get("client_secret", "")
         refresh_token = creds.get("refresh_token", "")
@@ -204,7 +220,8 @@ class McpCredentialService:
             return None
 
         try:
-            resp = httpx.post(
+            resp = requisicao_egress(
+                "POST",
                 GOOGLE_TOKEN_ENDPOINT,
                 data={
                     "client_id": client_id,
@@ -238,12 +255,15 @@ class McpCredentialService:
             logger.error("Google refresh falhou: %s", exc)
             return None
 
-    def _refresh_microsoft_token(self, compound_ref: str) -> str | None:
+    def _refresh_microsoft_token(
+        self, compound_ref: str, creds: dict[str, str] | None = None
+    ) -> str | None:
         """Usa refresh_token para obter novo access_token do Microsoft Entra ID.
 
         Retorna novo access_token ou None se falhar.
         """
-        creds = self.obter_oauth_credentials(compound_ref)
+        if creds is None:
+            creds = self.obter_oauth_credentials(compound_ref)
         tenant_id = creds.get("tenant_id", "")
         client_id = creds.get("client_id", "")
         client_secret = creds.get("client_secret", "")
@@ -256,7 +276,8 @@ class McpCredentialService:
         token_url = MICROSOFT_TOKEN_ENDPOINT.format(tenant_id=tenant_id)
 
         try:
-            resp = httpx.post(
+            resp = requisicao_egress(
+                "POST",
                 token_url,
                 data={
                     "client_id": client_id,
@@ -291,7 +312,82 @@ class McpCredentialService:
             logger.error("Microsoft refresh falhou: %s", exc)
             return None
 
-    def _salvar_novo_token(self, compound_ref: str, new_access_token: str, expires_in: int) -> None:
+    def _refresh_native_token(
+        self, compound_ref: str, creds: dict[str, str] | None = None
+    ) -> str | None:
+        """Renova access_token do OAuth nativo (RFC 6749 + RFC 8707).
+
+        Envia ``resource`` no refresh (token amarrado ao recurso, nunca
+        reutilizado em outro servidor) e valida o egress do token endpoint.
+        Sem ``refresh_token``/``token_endpoint``/``resource`` salvos, falha
+        fechado e devolve None (a UI pede Reconectar).
+        """
+        if creds is None:
+            creds = self.obter_oauth_credentials(compound_ref)
+        client_id = creds.get("client_id", "")
+        refresh_token = creds.get("refresh_token", "")
+        token_endpoint = creds.get("token_endpoint", "")
+        resource = creds.get("resource", "")
+
+        if not all([client_id, refresh_token, token_endpoint, resource]):
+            logger.warning("Refresh OAuth nativo indisponivel: reconecte a integracao no MCP Hub")
+            return None
+
+        try:
+            resp = requisicao_egress(
+                "POST",
+                token_endpoint,
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": client_id,
+                    "refresh_token": refresh_token,
+                    "resource": resource,
+                },
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                timeout=15.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            new_access_token = str(data.get("access_token") or "").strip()
+            if not new_access_token:
+                logger.warning("Refresh OAuth nativo retornou access_token vazio")
+                return None
+            try:
+                expires_in = int(float(data.get("expires_in") or 3600))
+            except (TypeError, ValueError):
+                expires_in = 3600
+            self._salvar_novo_token(
+                compound_ref,
+                new_access_token,
+                expires_in,
+                new_refresh_token=str(data.get("refresh_token") or "").strip(),
+            )
+            logger.info("Token OAuth nativo renovado: expira em %ds", expires_in)
+            return new_access_token
+        except SaidaBloqueada:
+            logger.warning("Refresh OAuth nativo bloqueado pelo filtro de egress")
+            return None
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "Refresh OAuth nativo falhou HTTP %s",
+                exc.response.status_code,
+            )
+            return None
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Refresh OAuth nativo falhou: %s", type(exc).__name__)
+            return None
+
+    def _salvar_novo_token(
+        self,
+        compound_ref: str,
+        new_access_token: str,
+        expires_in: int,
+        *,
+        new_refresh_token: str = "",
+    ) -> None:
         """Salva novo access_token e atualiza expiry no Vault."""
         refs = _parse_vault_refs(compound_ref)
         vault = obter_adaptador_vault()
@@ -303,6 +399,14 @@ class McpCredentialService:
                 _extract_tenant(compound_ref), "oauth", "access_token", new_access_token
             )
 
+        if new_refresh_token:
+            if "refresh_token" in refs:
+                vault.rotate_secret(refs["refresh_token"], new_refresh_token)
+            else:
+                refs["refresh_token"] = self.salvar_credencial(
+                    _extract_tenant(compound_ref), "oauth", "refresh_token", new_refresh_token
+                )
+
         new_expiry = time.time() + expires_in
         expiry_str = datetime.fromtimestamp(new_expiry, tz=UTC).isoformat()
         if "token_expiry" in refs:
@@ -312,9 +416,10 @@ class McpCredentialService:
                 _extract_tenant(compound_ref), "oauth", "token_expiry", expiry_str
             )
 
-    def _detect_provider(self, compound_ref: str) -> str:
+    def _detect_provider(self, compound_ref: str, creds: dict[str, str] | None = None) -> str:
         """Detecta o provider OAuth (native, google ou microsoft)."""
-        creds = self.obter_oauth_credentials(compound_ref)
+        if creds is None:
+            creds = self.obter_oauth_credentials(compound_ref)
         provider = str(creds.get("oauth_provider") or "").strip().lower()
         if provider:
             return provider
@@ -341,24 +446,29 @@ class McpCredentialService:
         if not access_token:
             return ""
 
-        expiry = self._token_expiry_epoch(compound_ref)
+        expiry = self._token_expiry_epoch(compound_ref, creds)
         agora = time.time()
 
         # Refresh se expirado ou expira em menos de 60 segundos
         if expiry > 0 and (expiry - agora) < 60:
-            provider = self._detect_provider(compound_ref)
+            provider = self._detect_provider(compound_ref, creds)
             if provider == "native":
-                # OAuth nativo (DCR + PKCE) do Nubank anuncia apenas
-                # ``authorization_code``: nao existe refresh token. Devolver
-                # vazio forca a UI a pedir Reconectar em vez de mandar um token
-                # expirado ao provedor ou tentar o refresh do Google.
+                # OAuth nativo: se o provedor emitiu refresh_token + token_endpoint
+                # + resource, renova com resource (RFC 8707); caso contrario pede
+                # Reconectar em vez de mandar token expirado ou tentar outro provedor.
+                refreshed = self._refresh_native_token(compound_ref, creds)
+                if refreshed:
+                    return refreshed
                 logger.warning("Token OAuth nativo expirado: reconecte a integracao no MCP Hub")
                 return ""
             logger.info("Token expirando, fazendo refresh (provider=%s)...", provider)
             if provider == "microsoft":
-                refreshed = self._refresh_microsoft_token(compound_ref)
+                refreshed = self._refresh_microsoft_token(compound_ref, creds)
+            elif provider == "google":
+                refreshed = self._refresh_google_token(compound_ref, creds)
             else:
-                refreshed = self._refresh_google_token(compound_ref)
+                logger.warning("Provider OAuth desconhecido: refresh bloqueado (fail-closed)")
+                refreshed = None
             if refreshed:
                 return refreshed
             logger.warning("Refresh falhou, usando token existente")

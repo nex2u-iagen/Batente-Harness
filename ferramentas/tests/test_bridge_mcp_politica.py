@@ -128,21 +128,90 @@ def test_mcp_sem_politica_ativa_nao_e_montado(cenario, listar_falso):
 
 
 def test_mcp_fora_da_lista_de_presets_nao_e_montado(cenario, listar_falso):
-    _politica_ativa(cenario.tenant, mcp_presets_permitidos=str(uuid.uuid4()))
+    _politica_ativa(
+        cenario.tenant,
+        mcp_presets_permitidos=str(uuid.uuid4()),
+        mcp_categorias_permitidas="code",
+    )
 
     assert _montar(cenario) == []
 
 
 def test_mcp_preset_proibido_nao_e_montado(cenario, listar_falso):
-    _politica_ativa(cenario.tenant, mcp_presets_proibidos=cenario.preset_id)
+    _politica_ativa(
+        cenario.tenant,
+        mcp_presets_permitidos=cenario.preset_id,
+        mcp_presets_proibidos=cenario.preset_id,
+        mcp_categorias_permitidas="code",
+    )
 
     assert _montar(cenario) == []
+
+
+def test_mcp_listas_vazias_nao_montam_fail_closed(cenario, listar_falso):
+    _politica_ativa(cenario.tenant)
+
+    assert _montar(cenario) == []
+    assert listar_falso == []
 
 
 def test_mcp_categoria_fora_da_politica_nao_e_montado(cenario, listar_falso):
-    _politica_ativa(cenario.tenant, mcp_categorias_permitidas="email")
+    _politica_ativa(
+        cenario.tenant,
+        mcp_presets_permitidos=cenario.preset_id,
+        mcp_categorias_permitidas="email",
+    )
 
     assert _montar(cenario) == []
+
+
+def test_conector_customizado_sem_opt_in_nao_e_montado(cenario, listar_falso):
+    from mcp_hub.models import McpServerConnector
+
+    custom = McpServerConnector.objects.create(
+        tenant=cenario.tenant,
+        department=cenario.conector.department,
+        name="Custom",
+        transport_type="STDIO",
+        command="npx",
+        args=["-y", "custom"],
+        is_active=True,
+    )
+    cenario.agente.mcp_servers.add(custom)
+    _politica_ativa(
+        cenario.tenant,
+        mcp_presets_permitidos=cenario.preset_id,
+        mcp_categorias_permitidas="code,outros",
+    )
+
+    tools = _montar(cenario)
+
+    assert [t.name for t in tools] == ["mcp_github__somar"]
+
+
+def test_conector_customizado_liberado_com_opt_in_e_categoria_outros(cenario, listar_falso):
+    from mcp_hub.models import McpServerConnector
+
+    custom = McpServerConnector.objects.create(
+        tenant=cenario.tenant,
+        department=cenario.conector.department,
+        name="Custom",
+        transport_type="STDIO",
+        command="npx",
+        args=["-y", "custom"],
+        is_active=True,
+    )
+    cenario.agente.mcp_servers.add(custom)
+    _politica_ativa(
+        cenario.tenant,
+        mcp_conectores_customizados_permitidos=True,
+        mcp_categorias_permitidas="outros",
+    )
+
+    tools = _montar(cenario)
+
+    assert [t.name for t in tools] == ["mcp_custom__somar"]
+    assert (tools[0].metadata or {})["mcp_categoria"] == "outros"
 
 
 # ── Execução (defesa em profundidade) ───────────────────────────────────
@@ -166,7 +235,11 @@ def test_execucao_sem_politica_ativa_falha_antes_de_abrir_sessao(cenario, monkey
 
 
 def test_execucao_com_politica_liberada_chama_o_servidor(cenario, monkeypatch):
-    _politica_ativa(cenario.tenant, mcp_presets_permitidos=cenario.preset_id)
+    _politica_ativa(
+        cenario.tenant,
+        mcp_presets_permitidos=cenario.preset_id,
+        mcp_categorias_permitidas="code",
+    )
 
     async def _executar(conector, nome_ferramenta, argumentos):
         return f"{conector.name}/{nome_ferramenta}"

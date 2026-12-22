@@ -65,6 +65,21 @@ def _dominio_de_endpoint(url: str) -> str | None:
     return texto or None
 
 
+def _categorias_de_presets(preset_ids: Iterable[str | None]) -> list[str]:
+    """Categorias dos presets MCP informados (para manter o rascunho coerente)."""
+    ids = _normalizar(preset_ids)
+    if not ids:
+        return []
+    from mcp_hub.models import McpPreset
+
+    return _normalizar(
+        McpPreset.objects.filter(id__in=ids)
+        .exclude(categoria="")
+        .values_list("categoria", flat=True)
+        .distinct()
+    )
+
+
 def _obter_rascunho(tenant) -> PoliticaIA:
     rascunho = PoliticaIA.objects.filter(tenant=tenant, ativo=False).order_by("-versao").first()
     if rascunho is None:
@@ -78,6 +93,7 @@ def sincronizar_rascunho(
     *,
     mcp_preset_ids: Iterable[str | None] = (),
     mcp_habilitar: bool = False,
+    mcp_customizados_habilitar: bool = False,
     skills_ids: Iterable[str | None] = (),
     skills_habilitar: bool = False,
     plugins_ids: Iterable[str | None] = (),
@@ -105,7 +121,24 @@ def sincronizar_rascunho(
         if mudou:
             rascunho.mcp_presets_permitidos = novo
             alterou = True
-        if mcp_habilitar and not rascunho.mcp_habilitado:
+        categorias = _categorias_de_presets(presets)
+        if categorias:
+            novo_cat, mudou_cat = _union_csv(rascunho.mcp_categorias_permitidas, categorias)
+            if mudou_cat:
+                rascunho.mcp_categorias_permitidas = novo_cat
+                alterou = True
+    if mcp_habilitar and not rascunho.mcp_habilitado:
+        rascunho.mcp_habilitado = True
+        alterou = True
+    if mcp_customizados_habilitar:
+        if not rascunho.mcp_conectores_customizados_permitidos:
+            rascunho.mcp_conectores_customizados_permitidos = True
+            alterou = True
+        novo_cat, mudou_cat = _union_csv(rascunho.mcp_categorias_permitidas, ["outros"])
+        if mudou_cat:
+            rascunho.mcp_categorias_permitidas = novo_cat
+            alterou = True
+        if not rascunho.mcp_habilitado:
             rascunho.mcp_habilitado = True
             alterou = True
 

@@ -135,6 +135,23 @@ class TestPresetFinanceiroNoCanvas:
         assert str(preset.id) in rascunho.mcp_presets_permitidos_lista
         assert "financeiro" in rascunho.mcp_categorias_lista
 
+    def test_conectores_customizados_exigem_opt_in_no_canvas(self, cliente, tenant):
+        url = reverse("interface_no_code:politica_ia_detalhe")
+        resp = cliente.post(
+            url,
+            {
+                "acao": "salvar",
+                "ancora": "secao-mcp",
+                "mcp_habilitado": "on",
+                "mcp_conectores_customizados_permitidos": "on",
+                "mcp_categorias_permitidas": ["outros"],
+            },
+        )
+        assert resp.status_code == 302
+        rascunho = PoliticaIA.objects.get(tenant=tenant)
+        assert rascunho.mcp_conectores_customizados_permitidos is True
+        assert "outros" in rascunho.mcp_categorias_lista
+
 
 class TestPublicacao:
     def test_publicar_ativa_a_politica(self, cliente, tenant):

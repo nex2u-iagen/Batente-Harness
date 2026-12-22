@@ -297,6 +297,18 @@ def escopos_padrao(metadados: MetadadosOAuth) -> list[str]:
     return []
 
 
+def validar_escopos_concedidos(solicitados: list[str], concedidos: str) -> bool:
+    """Garante que o provedor não concedeu escopos além dos solicitados.
+
+    Resposta sem ``scope`` é aceita (nem todo provedor devolve o campo); quando
+    presente, qualquer escopo fora do pedido é rejeitado (fail-closed).
+    """
+    if not concedidos or not concedidos.strip():
+        return True
+    pedidos = {escopo.strip() for escopo in solicitados if escopo and escopo.strip()}
+    return {escopo for escopo in concedidos.split() if escopo} <= pedidos
+
+
 def gerar_pkce() -> tuple[str, str]:
     """Gera par PKCE S256 (code_verifier, code_challenge)."""
     verifier = secrets.token_urlsafe(64)

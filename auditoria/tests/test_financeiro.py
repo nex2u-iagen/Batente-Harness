@@ -39,6 +39,7 @@ from auditoria.services.financeiro import (
     validar_payload_financeiro,
 )
 from ferramentas.models import ToolCallLog
+from interface_no_code.models import PoliticaIA
 from mcp_hub.models import McpPreset, McpServerConnector
 from multi_tenant.models import (
     Department,
@@ -115,6 +116,7 @@ def ambiente_financeiro(db, politica_liberada):
     politica_liberada(
         tenant,
         mcp_habilitado=True,
+        mcp_conectores_customizados_permitidos=False,
         mcp_categorias_permitidas="financeiro",
         mcp_presets_permitidos="",
         mcp_presets_proibidos="",
@@ -144,6 +146,9 @@ def ambiente_financeiro(db, politica_liberada):
             "is_active": True,
         },
     )
+    politica = PoliticaIA.objects.get(tenant=tenant, ativo=True)
+    politica.mcp_presets_permitidos = str(preset.id)
+    politica.save(update_fields=["mcp_presets_permitidos"])
     connector = McpServerConnector.objects.create(
         tenant=tenant,
         department=dept,
@@ -194,6 +199,8 @@ def _runtime_pix():
 
 
 def _texto_estado_para_gate(sessao, tool, args, **extra):
+    connector = sessao.agent_template.mcp_servers.first()
+    preset_id = str(connector.preset_origin_id) if connector and connector.preset_origin_id else ""
     return {
         "messages": [
             AIMessage(
@@ -208,6 +215,7 @@ def _texto_estado_para_gate(sessao, tool, args, **extra):
             "categorias_tools_permitidas": ["leitura", "escrita"],
             "tools_proibidas": [],
             "mcp_habilitado": True,
+            "mcp_presets_permitidos": [preset_id] if preset_id else [],
             "mcp_categorias_permitidas": ["financeiro"],
         },
         **extra,

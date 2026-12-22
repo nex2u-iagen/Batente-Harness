@@ -186,7 +186,7 @@ class TestMcpToggle:
 
 
 class TestMcpTestarConexao:
-    @patch("mcp_hub.services.bridge.listar_ferramentas")
+    @patch("ferramentas.bridge_mcp.listar_ferramentas")
     def test_ajax_ok(self, mock_listar, client_logado, connector):
         mock_listar.return_value = ["tool1", "tool2"]
         resp = client_logado.post(
@@ -198,7 +198,7 @@ class TestMcpTestarConexao:
         assert data["status"] == "ok"
         assert data["count"] == 2
 
-    @patch("mcp_hub.services.bridge.listar_ferramentas")
+    @patch("ferramentas.bridge_mcp.listar_ferramentas")
     def test_ajax_erro(self, mock_listar, client_logado, connector):
         mock_listar.side_effect = RuntimeError("conexao falhou")
         resp = client_logado.post(

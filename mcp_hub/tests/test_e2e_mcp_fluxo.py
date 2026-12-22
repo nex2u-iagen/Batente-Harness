@@ -192,7 +192,7 @@ class TestFluxoAtivarDesativarConfigurar:
         assert resp.status_code == 302
         assert not McpServerConnector.objects.filter(pk=conector.pk).exists()
 
-    @patch("mcp_hub.services.bridge.listar_ferramentas")
+    @patch("ferramentas.bridge_mcp.listar_ferramentas")
     def test_testar_conexao_caminho_feliz_nao_erra(self, mock_listar, preset_simples):
         """Teste de conexao (AJAX) retorna 200 com as ferramentas quando ok."""
         mock_listar.return_value = [

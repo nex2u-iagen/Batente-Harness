@@ -265,6 +265,15 @@ def mcp_oauth_callback(request):
             code_verifier=str(pendente.get("code_verifier") or ""),
             client_secret=str(pendente.get("client_secret") or ""),
         )
+        escopos_solicitados = list(pendente.get("escopos") or [])
+        if not oauth_nativo.validar_escopos_concedidos(escopos_solicitados, token.scope):
+            logger.warning(
+                "OAuth nativo: provedor concedeu escopos alem dos solicitados | preset=%s",
+                preset.nome,
+            )
+            raise oauth_nativo.OAuthNativoErro(
+                "O provedor concedeu permissoes alem das solicitadas. Nenhuma credencial foi salva."
+            )
         expiry = time.time() + token.expires_in if token.expires_in > 0 else 0.0
         compound_ref = credential_service.salvar_oauth_credentials(
             tenant_id=str(depto.tenant_id),
@@ -275,6 +284,8 @@ def mcp_oauth_callback(request):
             refresh_token=token.refresh_token,
             token_expiry=expiry,
             provider="native",
+            token_endpoint=metadados.token_endpoint,
+            resource=metadados.resource,
         )
 
         if connector is None:

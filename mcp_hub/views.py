@@ -21,7 +21,7 @@ from mcp_hub.services.credentials import credential_service
 logger = logging.getLogger(__name__)
 
 
-def _sync_politica_mcp(request, tenant, *, preset_ids=()):
+def _sync_politica_mcp(request, tenant, *, preset_ids=(), customizados=False):
     """Sincroniza presets MCP com o rascunho da Política de IA (best-effort)."""
     try:
         from interface_no_code.services.politica_sync import (
@@ -32,7 +32,8 @@ def _sync_politica_mcp(request, tenant, *, preset_ids=()):
         _rascunho, alterou = sincronizar_rascunho(
             tenant,
             mcp_preset_ids=preset_ids,
-            mcp_habilitar=bool(list(preset_ids)),
+            mcp_habilitar=bool(list(preset_ids)) or customizados,
+            mcp_customizados_habilitar=customizados,
         )
     except Exception:
         logger.exception(
@@ -41,9 +42,6 @@ def _sync_politica_mcp(request, tenant, *, preset_ids=()):
         return
     if alterou:
         messages.warning(request, AVISO_PENDENTE_PUBLICACAO)
-
-
-logger = logging.getLogger(__name__)
 
 
 @login_required
@@ -399,6 +397,10 @@ def mcp_form(request, mcp_id=None):
         connector.user_config = current_config
 
         connector.save()
+        if connector.preset_origin_id:
+            _sync_politica_mcp(request, depto.tenant, preset_ids=[str(connector.preset_origin_id)])
+        else:
+            _sync_politica_mcp(request, depto.tenant, customizados=True)
         acao = "atualizado" if servidor else "criado"
         messages.success(request, f"Servidor MCP {acao} com sucesso.")
         return redirect("mcp_hub:mcp_lista")
@@ -566,11 +568,15 @@ def mcp_detalhe(request, connector_id):
     connector = get_object_or_404(McpServerConnector, pk=connector_id, department=depto)
 
     ferramentas = []
+    bloqueio_politica = ""
     if connector.health_status == "healthy":
-        try:
-            from mcp_hub.services.bridge import listar_ferramentas
+        from ferramentas import bridge_mcp
 
-            ferramentas = listar_ferramentas(connector, tenant_id=str(depto.tenant_id))
+        try:
+            ferramentas = bridge_mcp.listar_ferramentas(connector, tenant_id=str(depto.tenant_id))
+        except bridge_mcp.McpBloqueadoPolitica as exc:
+            bloqueio_politica = str(exc)
+            logger.info("Listagem bloqueada pela Política de IA: %s", exc)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Falha ao listar ferramentas: %s", exc)
 
@@ -596,6 +602,7 @@ def mcp_detalhe(request, connector_id):
             "connector": connector,
             "ferramentas": ferramentas,
             "credenciais": credenciais_mascaradas,
+            "bloqueio_politica": bloqueio_politica,
         },
     )
 
@@ -609,8 +616,11 @@ def mcp_toggle(request, connector_id):
     connector.is_active = not connector.is_active
     connector.save(update_fields=["is_active"])
     estado = "ativado" if connector.is_active else "desativado"
-    if connector.is_active and connector.preset_origin_id:
-        _sync_politica_mcp(request, depto.tenant, preset_ids=[str(connector.preset_origin_id)])
+    if connector.is_active:
+        if connector.preset_origin_id:
+            _sync_politica_mcp(request, depto.tenant, preset_ids=[str(connector.preset_origin_id)])
+        else:
+            _sync_politica_mcp(request, depto.tenant, customizados=True)
     emp = employee_atual(request)
     McpActivationLog.objects.create(
         employee=emp,
@@ -719,10 +729,14 @@ def mcp_testar_preview(request):
         is_active=True,
     )
 
-    try:
-        from mcp_hub.services.bridge import McpNaoPermitido, listar_ferramentas
+    from ferramentas import bridge_mcp
 
-        tools = listar_ferramentas(temp_connector, tenant_id=str(depto.tenant_id))
+    try:
+        # Preview: validação pré-publicação feita por supervisor autenticado.
+        # Não executa tools; ainda passa por plano, allowlist STDIO e validar_egress.
+        tools = bridge_mcp.listar_ferramentas(
+            temp_connector, tenant_id=str(depto.tenant_id), aplicar_politica=False
+        )
         return JsonResponse(
             {
                 "status": "ok",
@@ -730,7 +744,7 @@ def mcp_testar_preview(request):
                 "count": len(tools),
             }
         )
-    except McpNaoPermitido as exc:
+    except bridge_mcp.McpNaoPermitido as exc:
         return JsonResponse(
             {
                 "status": "error",
@@ -756,10 +770,10 @@ def mcp_testar_conexao(request, connector_id):
     depto = departamento_do(request)
     connector = get_object_or_404(McpServerConnector, pk=connector_id, department=depto)
 
-    try:
-        from mcp_hub.services.bridge import McpNaoPermitido, listar_ferramentas
+    from ferramentas import bridge_mcp
 
-        tools = listar_ferramentas(connector, tenant_id=str(depto.tenant_id))
+    try:
+        tools = bridge_mcp.listar_ferramentas(connector, tenant_id=str(depto.tenant_id))
         connector.health_status = "healthy"
         connector.last_health_check = timezone.now()
         connector.save(update_fields=["health_status", "last_health_check"])
@@ -778,7 +792,15 @@ def mcp_testar_conexao(request, connector_id):
                 "count": len(tools),
             }
         )
-    except McpNaoPermitido as exc:
+    except bridge_mcp.McpBloqueadoPolitica as exc:
+        return JsonResponse(
+            {
+                "status": "error",
+                "error": f"Politica de IA bloqueou o MCP: {exc}",
+            },
+            status=403,
+        )
+    except bridge_mcp.McpNaoPermitido as exc:
         connector.health_status = "error"
         connector.last_health_check = timezone.now()
         connector.save(update_fields=["health_status", "last_health_check"])

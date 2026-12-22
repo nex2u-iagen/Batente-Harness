@@ -287,8 +287,8 @@ def test_preview_recusa_comando_livre_mesmo_de_allowlist(client_supervisor):
 def test_preview_stdio_resolve_comando_do_preset(client_supervisor, db, monkeypatch):
     preset = _preset_stdio()
     monkeypatch.setattr(
-        "mcp_hub.services.bridge.listar_ferramentas",
-        lambda connector, tenant_id=None: ["ferramenta_a"],
+        "ferramentas.bridge_mcp.listar_ferramentas",
+        lambda connector, tenant_id=None, **_: ["ferramenta_a"],
     )
     resp = client_supervisor.post(
         reverse("mcp_hub:mcp_testar_preview"),

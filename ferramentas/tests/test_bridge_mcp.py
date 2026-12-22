@@ -51,8 +51,15 @@ def _plano_com_mcp(tenant, permitido=True):
 
 
 def _politica_mcp(tenant):
-    """Política ativa com MCP habilitado (sem ela o bridge falha fechado)."""
-    return PoliticaIA.objects.create(tenant=tenant, ativo=True, versao=1, mcp_habilitado=True)
+    """Política ativa que autoriza conectores customizados (sem preset)."""
+    return PoliticaIA.objects.create(
+        tenant=tenant,
+        ativo=True,
+        versao=1,
+        mcp_habilitado=True,
+        mcp_conectores_customizados_permitidos=True,
+        mcp_categorias_permitidas="outros",
+    )
 
 
 def test_slugifica_nomes():
